@@ -167,9 +167,12 @@ impl Library {
     pub fn layout(&self) -> Result<Layout> {
         let v: Option<String> = self
             .conn()
-            .query_row("SELECT value FROM settings WHERE key = 'layout'", [], |r| r.get(0))
+            .query_row("SELECT value FROM settings WHERE key = 'layout'", [], |r| {
+                r.get(0)
+            })
             .optional()?;
-        Ok(v.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+        Ok(v.and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default())
     }
 
     pub fn set_layout(&self, layout: &Layout) -> Result<()> {
@@ -221,12 +224,22 @@ impl Library {
 
     pub fn get(&self, id: i64) -> Result<Option<MediaItem>> {
         let c = self.conn();
-        Ok(c.query_row(&format!("SELECT {COLS} FROM media WHERE id = ?1"), [id], row_item).optional()?)
+        Ok(c.query_row(
+            &format!("SELECT {COLS} FROM media WHERE id = ?1"),
+            [id],
+            row_item,
+        )
+        .optional()?)
     }
 
     pub fn by_hash(&self, hash: &str) -> Result<Option<MediaItem>> {
         let c = self.conn();
-        Ok(c.query_row(&format!("SELECT {COLS} FROM media WHERE hash = ?1"), [hash], row_item).optional()?)
+        Ok(c.query_row(
+            &format!("SELECT {COLS} FROM media WHERE hash = ?1"),
+            [hash],
+            row_item,
+        )
+        .optional()?)
     }
 
     /// Whether some item has this size and quick fingerprint. True means "very
@@ -257,7 +270,9 @@ impl Library {
                 if inc.transfer == Transfer::Move {
                     let _ = fs::remove_file(inc.path);
                 }
-                bail!(CorruptFile { name: inc.original_name.to_string() });
+                bail!(CorruptFile {
+                    name: inc.original_name.to_string()
+                });
             }
         }
         let quick = hash::quick_fingerprint(inc.path)?;
@@ -309,14 +324,19 @@ impl Library {
             let _ = fs::remove_file(&dest);
             return Err(e.into());
         }
-        let item = self.by_hash(&hash)?.ok_or_else(|| anyhow!("stored item vanished"))?;
+        let item = self
+            .by_hash(&hash)?
+            .ok_or_else(|| anyhow!("stored item vanished"))?;
         Ok(Outcome::Imported { item })
     }
 
     /// A relative path that neither the disk nor the catalog uses yet:
     /// `IMG_1.jpg`, then `IMG_1 (2).jpg`, ...
     fn free_path(&self, wanted: &Path) -> Result<PathBuf> {
-        let stem = wanted.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        let stem = wanted
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
         let ext = wanted.extension().map(|s| s.to_string_lossy().to_string());
         let parent = wanted.parent().map(Path::to_path_buf).unwrap_or_default();
         for n in 1..100_000 {
@@ -328,7 +348,11 @@ impl Library {
             };
             let cand = parent.join(name);
             let taken_on_disk = self.root.join(&cand).exists()
-                || self.root.join(&cand).with_extension(part_ext(&cand)).exists();
+                || self
+                    .root
+                    .join(&cand)
+                    .with_extension(part_ext(&cand))
+                    .exists();
             let in_catalog: i64 = self.conn().query_row(
                 "SELECT COUNT(*) FROM media WHERE rel_path = ?1",
                 [native_to_rel(&cand)],
@@ -342,9 +366,18 @@ impl Library {
     }
 
     /// Copies every photo and video under `folder` (a camera card, a backup) into the library.
-    pub fn import_folder(&self, folder: &Path, source: &str, mut progress: impl FnMut(&Path, &Result<Outcome>)) -> ImportReport {
+    pub fn import_folder(
+        &self,
+        folder: &Path,
+        source: &str,
+        mut progress: impl FnMut(&Path, &Result<Outcome>),
+    ) -> ImportReport {
         let mut report = ImportReport::default();
-        for entry in walkdir::WalkDir::new(folder).follow_links(false).into_iter().filter_map(|e| e.ok()) {
+        for entry in walkdir::WalkDir::new(folder)
+            .follow_links(false)
+            .into_iter()
+            .filter_map(|e| e.ok())
+        {
             if !entry.file_type().is_file() {
                 continue;
             }
@@ -389,7 +422,8 @@ impl Library {
         };
         for (id, rel) in all {
             if !self.root.join(rel_to_native(&rel)).exists() {
-                self.conn().execute("UPDATE media SET missing = 1 WHERE id = ?1", [id])?;
+                self.conn()
+                    .execute("UPDATE media SET missing = 1 WHERE id = ?1", [id])?;
                 report.missing += 1;
             }
         }
@@ -411,10 +445,13 @@ impl Library {
             let rel = native_to_rel(entry.path().strip_prefix(&self.root)?);
             let known: Option<i64> = self
                 .conn()
-                .query_row("SELECT id FROM media WHERE rel_path = ?1", [&rel], |r| r.get(0))
+                .query_row("SELECT id FROM media WHERE rel_path = ?1", [&rel], |r| {
+                    r.get(0)
+                })
                 .optional()?;
             if let Some(id) = known {
-                self.conn().execute("UPDATE media SET missing = 0 WHERE id = ?1", [id])?;
+                self.conn()
+                    .execute("UPDATE media SET missing = 0 WHERE id = ?1", [id])?;
                 report.already_known += 1;
                 continue;
             }
@@ -430,7 +467,10 @@ impl Library {
                     report.already_known += 1;
                     report.missing = report.missing.saturating_sub(1);
                 } else {
-                    report.duplicates.push(DuplicateFile { path: rel, same_as: existing.rel_path });
+                    report.duplicates.push(DuplicateFile {
+                        path: rel,
+                        same_as: existing.rel_path,
+                    });
                 }
                 continue;
             }
@@ -483,17 +523,31 @@ impl Library {
                 claimed.insert(to.to_lowercase());
                 continue;
             }
-            let stem = wanted.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-            let ext = wanted.extension().map(|s| format!(".{}", s.to_string_lossy())).unwrap_or_default();
+            let stem = wanted
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let ext = wanted
+                .extension()
+                .map(|s| format!(".{}", s.to_string_lossy()))
+                .unwrap_or_default();
             let parent = wanted.parent().map(native_to_rel).unwrap_or_default();
             let mut n = 2;
             while claimed.contains(&to.to_lowercase()) || self.occupied_by_other(&to, it.id)? {
                 let name = format!("{stem} ({n}){ext}");
-                to = if parent.is_empty() { name } else { format!("{parent}/{name}") };
+                to = if parent.is_empty() {
+                    name
+                } else {
+                    format!("{parent}/{name}")
+                };
                 n += 1;
             }
             claimed.insert(to.to_lowercase());
-            plan.push(PlannedMove { id: it.id, from: it.rel_path.clone(), to });
+            plan.push(PlannedMove {
+                id: it.id,
+                from: it.rel_path.clone(),
+                to,
+            });
         }
         Ok(plan)
     }
@@ -501,7 +555,9 @@ impl Library {
     fn occupied_by_other(&self, rel: &str, id: i64) -> Result<bool> {
         let other: Option<i64> = self
             .conn()
-            .query_row("SELECT id FROM media WHERE rel_path = ?1", [rel], |r| r.get(0))
+            .query_row("SELECT id FROM media WHERE rel_path = ?1", [rel], |r| {
+                r.get(0)
+            })
             .optional()?;
         Ok(match other {
             Some(o) => o != id,
@@ -512,7 +568,11 @@ impl Library {
     /// Moves files to match `layout` and makes it the library's layout. Each
     /// move is written to a journal first, so a crash mid-way is finished on
     /// the next open.
-    pub fn reorganize(&self, layout: &Layout, mut progress: impl FnMut(usize, usize)) -> Result<usize> {
+    pub fn reorganize(
+        &self,
+        layout: &Layout,
+        mut progress: impl FnMut(usize, usize),
+    ) -> Result<usize> {
         let plan = self.plan_reorganize(layout)?;
         // Moves into a path another planned move is leaving go through a temporary name.
         let total = plan.len();
@@ -531,20 +591,39 @@ impl Library {
         // can land on a file that has not left yet.
         let staged: Vec<(i64, String, String, String)> = plan
             .iter()
-            .map(|m| (m.id, m.from.clone(), format!("{}.foto-move-{}", m.from, m.id), m.to.clone()))
+            .map(|m| {
+                (
+                    m.id,
+                    m.from.clone(),
+                    format!("{}.foto-move-{}", m.from, m.id),
+                    m.to.clone(),
+                )
+            })
             .collect();
         for (id, from, tmp, _) in &staged {
-            fs::rename(self.root.join(rel_to_native(from)), self.root.join(rel_to_native(tmp)))?;
+            fs::rename(
+                self.root.join(rel_to_native(from)),
+                self.root.join(rel_to_native(tmp)),
+            )?;
             let c = self.conn();
-            c.execute("UPDATE media SET rel_path = ?1 WHERE id = ?2", params![tmp, id])?;
-            c.execute("UPDATE moves SET from_rel = ?1 WHERE media_id = ?2", params![tmp, id])?;
+            c.execute(
+                "UPDATE media SET rel_path = ?1 WHERE id = ?2",
+                params![tmp, id],
+            )?;
+            c.execute(
+                "UPDATE moves SET from_rel = ?1 WHERE media_id = ?2",
+                params![tmp, id],
+            )?;
         }
         for (i, (id, _, tmp, to)) in staged.iter().enumerate() {
             let dest = self.root.join(rel_to_native(to));
             fs::create_dir_all(dest.parent().unwrap())?;
             fs::rename(self.root.join(rel_to_native(tmp)), &dest)?;
             let c = self.conn();
-            c.execute("UPDATE media SET rel_path = ?1 WHERE id = ?2", params![to, id])?;
+            c.execute(
+                "UPDATE media SET rel_path = ?1 WHERE id = ?2",
+                params![to, id],
+            )?;
             c.execute("DELETE FROM moves WHERE media_id = ?1", [id])?;
             drop(c);
             progress(i + 1, total);
@@ -575,9 +654,15 @@ impl Library {
                 fs::rename(&src, &dst)?;
             }
             if dst.exists() {
-                c.execute("UPDATE media SET rel_path = ?1 WHERE id = ?2", params![to, id])?;
+                c.execute(
+                    "UPDATE media SET rel_path = ?1 WHERE id = ?2",
+                    params![to, id],
+                )?;
             } else if src.exists() {
-                c.execute("UPDATE media SET rel_path = ?1 WHERE id = ?2", params![from, id])?;
+                c.execute(
+                    "UPDATE media SET rel_path = ?1 WHERE id = ?2",
+                    params![from, id],
+                )?;
             }
             c.execute("DELETE FROM moves WHERE media_id = ?1", [id])?;
         }
@@ -592,7 +677,11 @@ pub struct CorruptFile {
 }
 impl std::fmt::Display for CorruptFile {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} arrived damaged (its checksum does not match) and was not stored", self.name)
+        write!(
+            f,
+            "{} arrived damaged (its checksum does not match) and was not stored",
+            self.name
+        )
     }
 }
 impl std::error::Error for CorruptFile {}
@@ -618,7 +707,10 @@ fn row_item(r: &rusqlite::Row) -> rusqlite::Result<MediaItem> {
 
 /// Catalog paths always use `/`.
 pub fn native_to_rel(p: &Path) -> String {
-    p.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
+    p.components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 pub fn rel_to_native(rel: &str) -> PathBuf {
@@ -663,7 +755,10 @@ fn place_file(src: &Path, dest: &Path, hash: &str, transfer: Transfer) -> Result
             bail!("the copy of {} does not match the original", src.display());
         }
         if let Ok(m) = fs::metadata(src).and_then(|m| m.modified()) {
-            let _ = fs::File::options().write(true).open(&part).and_then(|f| f.set_modified(m));
+            let _ = fs::File::options()
+                .write(true)
+                .open(&part)
+                .and_then(|f| f.set_modified(m));
         }
         fs::rename(&part, dest)?;
         Ok(())

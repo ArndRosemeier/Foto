@@ -10,9 +10,13 @@ fn lib() -> (tempfile::TempDir, Library) {
 
 /// A small real JPEG with EXIF date, make and model.
 pub(crate) fn jpeg_with_exif(seed: u8, date: &str, make: &str, model: &str) -> Vec<u8> {
-    let img = image::RgbImage::from_fn(16, 12, |x, y| image::Rgb([seed, x as u8 * 10, y as u8 * 20]));
+    let img = image::RgbImage::from_fn(16, 12, |x, y| {
+        image::Rgb([seed, x as u8 * 10, y as u8 * 20])
+    });
     let mut plain = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut plain, 90).encode_image(&img).unwrap();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut plain, 90)
+        .encode_image(&img)
+        .unwrap();
 
     // TIFF (little endian): IFD0 { Make, Model, ExifIFD -> { DateTimeOriginal } }.
     let ascii = |s: &str| {
@@ -67,14 +71,27 @@ fn write(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
 }
 
 fn copy_in<'a>(path: &'a Path, name: &'a str) -> Incoming<'a> {
-    Incoming { path, original_name: name, source: "Card", fallback_time: None, expected_hash: None, transfer: Transfer::Copy }
+    Incoming {
+        path,
+        original_name: name,
+        source: "Card",
+        fallback_time: None,
+        expected_hash: None,
+        transfer: Transfer::Copy,
+    }
 }
 
 #[test]
 fn files_land_in_the_layout_from_their_exif_date() {
     let (dir, lib) = lib();
-    let src = write(&dir.path().join("card"), "IMG_0001.JPG", &jpeg_with_exif(1, "2024:05:17 14:03:22", "Apple", "iPhone 15 Pro"));
-    let Outcome::Imported { item } = lib.ingest(&copy_in(&src, "IMG_0001.JPG")).unwrap() else { panic!() };
+    let src = write(
+        &dir.path().join("card"),
+        "IMG_0001.JPG",
+        &jpeg_with_exif(1, "2024:05:17 14:03:22", "Apple", "iPhone 15 Pro"),
+    );
+    let Outcome::Imported { item } = lib.ingest(&copy_in(&src, "IMG_0001.JPG")).unwrap() else {
+        panic!()
+    };
     assert_eq!(item.rel_path, "2024/2024-05 May/IMG_0001.jpg");
     assert_eq!(item.camera.as_deref(), Some("iPhone 15 Pro"));
     assert_eq!(item.taken_at, "2024-05-17T14:03:22");
@@ -88,8 +105,14 @@ fn the_same_bytes_are_never_stored_twice() {
     let bytes = jpeg_with_exif(2, "2023:01:02 03:04:05", "Canon", "Canon EOS R6");
     let a = write(&dir.path().join("a"), "IMG_1.jpg", &bytes);
     let b = write(&dir.path().join("b"), "renamed copy.jpg", &bytes);
-    assert!(matches!(lib.ingest(&copy_in(&a, "IMG_1.jpg")).unwrap(), Outcome::Imported { .. }));
-    let Outcome::Duplicate { existing } = lib.ingest(&copy_in(&b, "renamed copy.jpg")).unwrap() else { panic!() };
+    assert!(matches!(
+        lib.ingest(&copy_in(&a, "IMG_1.jpg")).unwrap(),
+        Outcome::Imported { .. }
+    ));
+    let Outcome::Duplicate { existing } = lib.ingest(&copy_in(&b, "renamed copy.jpg")).unwrap()
+    else {
+        panic!()
+    };
     assert_eq!(existing.original_name, "IMG_1.jpg");
     assert_eq!(lib.stats().unwrap().photos, 1);
     // Even a direct insert of the same hash is refused by the catalog.
@@ -104,10 +127,20 @@ fn the_same_bytes_are_never_stored_twice() {
 #[test]
 fn different_photos_with_the_same_name_both_keep_their_place() {
     let (dir, lib) = lib();
-    let a = write(&dir.path().join("a"), "IMG_1.jpg", &jpeg_with_exif(3, "2023:01:02 03:04:05", "", ""));
-    let b = write(&dir.path().join("b"), "IMG_1.jpg", &jpeg_with_exif(4, "2023:01:02 03:04:05", "", ""));
+    let a = write(
+        &dir.path().join("a"),
+        "IMG_1.jpg",
+        &jpeg_with_exif(3, "2023:01:02 03:04:05", "", ""),
+    );
+    let b = write(
+        &dir.path().join("b"),
+        "IMG_1.jpg",
+        &jpeg_with_exif(4, "2023:01:02 03:04:05", "", ""),
+    );
     lib.ingest(&copy_in(&a, "IMG_1.jpg")).unwrap();
-    let Outcome::Imported { item } = lib.ingest(&copy_in(&b, "IMG_1.jpg")).unwrap() else { panic!() };
+    let Outcome::Imported { item } = lib.ingest(&copy_in(&b, "IMG_1.jpg")).unwrap() else {
+        panic!()
+    };
     assert_eq!(item.rel_path, "2023/2023-01 January/IMG_1 (2).jpg");
 }
 
@@ -116,18 +149,41 @@ fn an_upload_resumes_after_a_lost_answer_and_rejects_damage() {
     let (_dir, lib) = lib();
     let bytes = jpeg_with_exif(5, "2022:08:09 10:11:12", "Google", "Pixel 8");
     let quick = hash::quick_of_bytes(&bytes);
-    let new = NewUpload { client_key: "IMG.jpg|1|2", name: "IMG.jpg", size: bytes.len() as u64, last_modified: None, quick: &quick, device: "Pixel" };
+    let new = NewUpload {
+        client_key: "IMG.jpg|1|2",
+        name: "IMG.jpg",
+        size: bytes.len() as u64,
+        last_modified: None,
+        quick: &quick,
+        device: "Pixel",
+    };
     let up = lib.begin_upload(&new).unwrap();
     let (first, rest) = bytes.split_at(100);
-    assert!(matches!(lib.write_chunk(&up.id, 0, first, "00"), Err(ChunkError::Damaged)));
-    assert_eq!(lib.write_chunk(&up.id, 0, first, &hash::hash_bytes(first)).unwrap(), 100);
+    assert!(matches!(
+        lib.write_chunk(&up.id, 0, first, "00"),
+        Err(ChunkError::Damaged)
+    ));
+    assert_eq!(
+        lib.write_chunk(&up.id, 0, first, &hash::hash_bytes(first))
+            .unwrap(),
+        100
+    );
     // The phone never saw that answer and sends the chunk again.
-    assert!(matches!(lib.write_chunk(&up.id, 0, first, &hash::hash_bytes(first)), Err(ChunkError::WrongOffset { received: 100 })));
+    assert!(matches!(
+        lib.write_chunk(&up.id, 0, first, &hash::hash_bytes(first)),
+        Err(ChunkError::WrongOffset { received: 100 })
+    ));
     // The page reloads: the same file picks up where it stopped.
     let again = lib.begin_upload(&new).unwrap();
     assert_eq!((again.id.as_str(), again.received), (up.id.as_str(), 100));
-    lib.write_chunk(&up.id, 100, rest, &hash::hash_bytes(rest)).unwrap();
-    let Outcome::Imported { item } = lib.finish_upload(&up.id, &hash::hash_bytes(&bytes)).unwrap() else { panic!() };
+    lib.write_chunk(&up.id, 100, rest, &hash::hash_bytes(rest))
+        .unwrap();
+    let Outcome::Imported { item } = lib
+        .finish_upload(&up.id, &hash::hash_bytes(&bytes))
+        .unwrap()
+    else {
+        panic!()
+    };
     assert_eq!(item.source, "Pixel");
     assert!(lib.open_uploads().unwrap().is_empty());
     assert!(lib.probably_known(bytes.len() as u64, &quick).unwrap());
@@ -137,47 +193,93 @@ fn an_upload_resumes_after_a_lost_answer_and_rejects_damage() {
 fn an_upload_whose_whole_file_hash_differs_is_not_stored() {
     let (_dir, lib) = lib();
     let bytes = jpeg_with_exif(6, "2022:08:09 10:11:12", "", "");
-    let new = NewUpload { client_key: "k", name: "a.jpg", size: bytes.len() as u64, last_modified: None, quick: "q", device: "d" };
+    let new = NewUpload {
+        client_key: "k",
+        name: "a.jpg",
+        size: bytes.len() as u64,
+        last_modified: None,
+        quick: "q",
+        device: "d",
+    };
     let up = lib.begin_upload(&new).unwrap();
-    lib.write_chunk(&up.id, 0, &bytes, &hash::hash_bytes(&bytes)).unwrap();
-    let err = lib.finish_upload(&up.id, &hash::hash_bytes(b"something else")).unwrap_err();
+    lib.write_chunk(&up.id, 0, &bytes, &hash::hash_bytes(&bytes))
+        .unwrap();
+    let err = lib
+        .finish_upload(&up.id, &hash::hash_bytes(b"something else"))
+        .unwrap_err();
     assert!(err.downcast_ref::<CorruptFile>().is_some());
     assert_eq!(lib.stats().unwrap().photos, 0);
-    assert_eq!(std::fs::read_dir(lib.root().join(".foto/incoming")).unwrap().count(), 0);
+    assert_eq!(
+        std::fs::read_dir(lib.root().join(".foto/incoming"))
+            .unwrap()
+            .count(),
+        0
+    );
 }
 
 #[test]
 fn an_upload_survives_the_library_being_closed() {
     let dir = tempfile::tempdir().unwrap();
     let bytes = jpeg_with_exif(7, "2021:01:01 00:00:00", "", "");
-    let new = NewUpload { client_key: "k", name: "a.jpg", size: bytes.len() as u64, last_modified: None, quick: "q", device: "d" };
+    let new = NewUpload {
+        client_key: "k",
+        name: "a.jpg",
+        size: bytes.len() as u64,
+        last_modified: None,
+        quick: "q",
+        device: "d",
+    };
     let id = {
         let lib = Library::open(dir.path()).unwrap();
         let up = lib.begin_upload(&new).unwrap();
-        lib.write_chunk(&up.id, 0, &bytes[..50], &hash::hash_bytes(&bytes[..50])).unwrap();
+        lib.write_chunk(&up.id, 0, &bytes[..50], &hash::hash_bytes(&bytes[..50]))
+            .unwrap();
         up.id
     };
     let lib = Library::open(dir.path()).unwrap();
     let up = lib.begin_upload(&new).unwrap();
     assert_eq!((up.id, up.received), (id.clone(), 50));
-    lib.write_chunk(&id, 50, &bytes[50..], &hash::hash_bytes(&bytes[50..])).unwrap();
-    assert!(matches!(lib.finish_upload(&id, &hash::hash_bytes(&bytes)).unwrap(), Outcome::Imported { .. }));
+    lib.write_chunk(&id, 50, &bytes[50..], &hash::hash_bytes(&bytes[50..]))
+        .unwrap();
+    assert!(matches!(
+        lib.finish_upload(&id, &hash::hash_bytes(&bytes)).unwrap(),
+        Outcome::Imported { .. }
+    ));
 }
 
 #[test]
 fn reorganize_moves_everything_to_the_new_layout() {
     let (dir, lib) = lib();
-    for (i, d) in ["2024:05:17 14:03:22", "2024:06:01 08:00:00"].iter().enumerate() {
+    for (i, d) in ["2024:05:17 14:03:22", "2024:06:01 08:00:00"]
+        .iter()
+        .enumerate()
+    {
         let name = format!("P{i}.jpg");
-        let src = write(&dir.path().join("card"), &name, &jpeg_with_exif(10 + i as u8, d, "Sony", "ILCE-7M3"));
+        let src = write(
+            &dir.path().join("card"),
+            &name,
+            &jpeg_with_exif(10 + i as u8, d, "Sony", "ILCE-7M3"),
+        );
         lib.ingest(&copy_in(&src, &name)).unwrap();
     }
-    let layout = Layout { folder: "{camera}/{year}".into(), file: "{date} {name}".into() };
+    let layout = Layout {
+        folder: "{camera}/{year}".into(),
+        file: "{date} {name}".into(),
+    };
     assert_eq!(lib.plan_reorganize(&layout).unwrap().len(), 2);
     lib.reorganize(&layout, |_, _| {}).unwrap();
-    assert!(lib.root().join("Sony ILCE-7M3/2024/2024-05-17 P0.jpg").exists());
-    assert!(lib.root().join("Sony ILCE-7M3/2024/2024-06-01 P1.jpg").exists());
-    assert!(!lib.root().join("2024").exists(), "empty old folders are removed");
+    assert!(lib
+        .root()
+        .join("Sony ILCE-7M3/2024/2024-05-17 P0.jpg")
+        .exists());
+    assert!(lib
+        .root()
+        .join("Sony ILCE-7M3/2024/2024-06-01 P1.jpg")
+        .exists());
+    assert!(
+        !lib.root().join("2024").exists(),
+        "empty old folders are removed"
+    );
     assert!(lib.plan_reorganize(&layout).unwrap().is_empty());
     assert_eq!(lib.layout().unwrap(), layout);
 }
@@ -187,11 +289,20 @@ fn a_reorganize_cut_short_is_finished_on_the_next_open() {
     let dir = tempfile::tempdir().unwrap();
     {
         let lib = Library::open(dir.path()).unwrap();
-        let src = write(&dir.path().join("card"), "A.jpg", &jpeg_with_exif(20, "2020:02:02 02:02:02", "", ""));
+        let src = write(
+            &dir.path().join("card"),
+            "A.jpg",
+            &jpeg_with_exif(20, "2020:02:02 02:02:02", "", ""),
+        );
         lib.ingest(&copy_in(&src, "A.jpg")).unwrap();
         // Simulate a crash after the journal entry and the rename, before the catalog update.
         let it = lib.list(0, 10).unwrap().remove(0);
-        lib.conn().execute("INSERT INTO moves(media_id, from_rel, to_rel) VALUES (?1, ?2, 'moved/A.jpg')", params![it.id, it.rel_path]).unwrap();
+        lib.conn()
+            .execute(
+                "INSERT INTO moves(media_id, from_rel, to_rel) VALUES (?1, ?2, 'moved/A.jpg')",
+                params![it.id, it.rel_path],
+            )
+            .unwrap();
         std::fs::create_dir_all(dir.path().join("moved")).unwrap();
         std::fs::rename(lib.abs_path(&it), dir.path().join("moved/A.jpg")).unwrap();
     }
@@ -218,10 +329,30 @@ fn scan_indexes_files_put_in_by_hand_and_reports_their_duplicates() {
 
 #[test]
 fn templates_are_checked_and_paths_are_safe_everywhere() {
-    assert!(Layout { folder: "{yaer}".into(), file: "{name}".into() }.validate().is_err());
-    assert!(Layout { folder: "{year".into(), file: "{name}".into() }.validate().is_err());
-    assert!(Layout { folder: "../out".into(), file: "{name}".into() }.validate().is_err());
-    assert!(Layout { folder: "{year}".into(), file: "a/{name}".into() }.validate().is_err());
+    assert!(Layout {
+        folder: "{yaer}".into(),
+        file: "{name}".into()
+    }
+    .validate()
+    .is_err());
+    assert!(Layout {
+        folder: "{year".into(),
+        file: "{name}".into()
+    }
+    .validate()
+    .is_err());
+    assert!(Layout {
+        folder: "../out".into(),
+        file: "{name}".into()
+    }
+    .validate()
+    .is_err());
+    assert!(Layout {
+        folder: "{year}".into(),
+        file: "a/{name}".into()
+    }
+    .validate()
+    .is_err());
     assert!(Layout::default().validate().is_ok());
     assert_eq!(template::sanitize("CON"), "_CON");
     assert_eq!(template::sanitize("a:b?c. "), "a_b_c");
@@ -232,8 +363,14 @@ fn templates_are_checked_and_paths_are_safe_everywhere() {
         original_name: "VID.MOV",
         source: "Phone",
     };
-    let l = Layout { folder: "{kind}/{camera}".into(), file: "{date}_{time}".into() };
-    assert_eq!(native_to_rel(&l.render(&fill)), "Videos/Cam_Era/2024-05-17_14-03-22.mov");
+    let l = Layout {
+        folder: "{kind}/{camera}".into(),
+        file: "{date}_{time}".into(),
+    };
+    assert_eq!(
+        native_to_rel(&l.render(&fill)),
+        "Videos/Cam_Era/2024-05-17_14-03-22.mov"
+    );
 }
 
 #[test]
@@ -242,7 +379,11 @@ fn quick_fingerprint_matches_for_files_and_bytes() {
     for len in [0usize, 10, 64 * 1024, 64 * 1024 + 1, 200_000] {
         let bytes: Vec<u8> = (0..len).map(|i| (i * 7 % 251) as u8).collect();
         let p = write(dir.path(), "f.bin", &bytes);
-        assert_eq!(hash::quick_fingerprint(&p).unwrap(), hash::quick_of_bytes(&bytes), "len {len}");
+        assert_eq!(
+            hash::quick_fingerprint(&p).unwrap(),
+            hash::quick_of_bytes(&bytes),
+            "len {len}"
+        );
     }
 }
 
@@ -264,15 +405,35 @@ fn video_dates_come_from_the_mvhd_box() {
     file.extend_from_slice(&moov_payload);
     let p = write(dir.path(), "v.mp4", &file);
     let local = meta::read_mp4_created(&p).unwrap();
-    let expected = chrono::DateTime::from_timestamp(1_704_067_200, 0).unwrap().with_timezone(&Local).naive_local();
+    let expected = chrono::DateTime::from_timestamp(1_704_067_200, 0)
+        .unwrap()
+        .with_timezone(&Local)
+        .naive_local();
     assert_eq!(local, expected);
 }
 
 #[test]
 fn thumbnails_are_made_for_photos() {
     let (dir, lib) = lib();
-    let src = write(&dir.path().join("card"), "T.jpg", &jpeg_with_exif(40, "2020:01:01 00:00:00", "", ""));
-    let Outcome::Imported { item } = lib.ingest(&copy_in(&src, "T.jpg")).unwrap() else { panic!() };
+    let src = write(
+        &dir.path().join("card"),
+        "T.jpg",
+        &jpeg_with_exif(40, "2020:01:01 00:00:00", "", ""),
+    );
+    let Outcome::Imported { item } = lib.ingest(&copy_in(&src, "T.jpg")).unwrap() else {
+        panic!()
+    };
     let t = lib.thumbnail(&item).unwrap();
     assert!(image::open(t).is_ok());
+}
+
+/// The phone web app computes the same fingerprint; web/tests/fingerprint.test.ts
+/// checks the same bytes against the same value.
+#[test]
+fn quick_fingerprint_reference_value_shared_with_the_web_app() {
+    let bytes: Vec<u8> = (0..200_000u32).map(|i| (i * 7 % 251) as u8).collect();
+    assert_eq!(
+        hash::quick_of_bytes(&bytes),
+        "f25817aa166566f4b0fb7577ae2eefa52ceb392185721a146694cd23be237282"
+    );
 }

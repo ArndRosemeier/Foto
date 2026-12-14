@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["crates/foto-core", "crates/foto-server"]
+# The desktop app needs a GUI toolkit to build: its own workspace (app/).
+exclude = ["app"]
 
 [workspace.package]
 version = "0.1.0"

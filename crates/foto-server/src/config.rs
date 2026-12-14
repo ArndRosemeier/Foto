@@ -15,7 +15,10 @@ pub struct Config {
 
 impl Config {
     pub fn default_path() -> PathBuf {
-        dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("Foto").join("config.json")
+        dirs::config_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("Foto")
+            .join("config.json")
     }
 
     pub fn default_library() -> PathBuf {
@@ -36,7 +39,11 @@ impl Config {
                 return Ok(c);
             }
         }
-        let c = Config { library: Self::default_library(), port: 47321, token: Self::new_token() };
+        let c = Config {
+            library: Self::default_library(),
+            port: 47321,
+            token: Self::new_token(),
+        };
         c.save(p)?;
         Ok(c)
     }

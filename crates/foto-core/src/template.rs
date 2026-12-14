@@ -19,7 +19,10 @@ pub struct Layout {
 
 impl Default for Layout {
     fn default() -> Self {
-        Layout { folder: "{year}/{year}-{month} {month_name}".into(), file: "{name}".into() }
+        Layout {
+            folder: "{year}/{year}-{month} {month_name}".into(),
+            file: "{name}".into(),
+        }
     }
 }
 
@@ -39,8 +42,18 @@ pub const TOKENS: &[(&str, &str)] = &[
 ];
 
 const MONTHS: [&str; 12] = [
-    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
-    "November", "December",
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
 ];
 
 /// What a template is filled from.
@@ -90,7 +103,11 @@ impl Layout {
         if stem.is_empty() {
             stem = "photo".into();
         }
-        path.push(if ext.is_empty() { stem } else { format!("{stem}.{ext}") });
+        path.push(if ext.is_empty() {
+            stem
+        } else {
+            format!("{stem}.{ext}")
+        });
         path
     }
 }
@@ -103,7 +120,9 @@ fn tokens_in(t: &str) -> Result<Vec<String>> {
             bail!("a closing }} without an opening {{");
         }
         let after = &rest[open + 1..];
-        let Some(close) = after.find('}') else { bail!("a {{ without its closing }}") };
+        let Some(close) = after.find('}') else {
+            bail!("a {{ without its closing }}")
+        };
         let tok = &after[..close];
         if tok.contains('{') {
             bail!("a {{ without its closing }}");

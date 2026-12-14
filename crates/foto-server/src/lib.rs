@@ -48,13 +48,45 @@ struct WebAssets;
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
-    PhoneSeen { device: String },
-    UploadProgress { id: String, name: String, device: String, received: u64, size: u64 },
-    Imported { item: MediaItem, device: String },
-    Duplicate { name: String, existing: MediaItem, device: String },
-    Failed { name: String, error: String, device: String },
-    Task { kind: String, done: u64, total: u64, label: String },
-    TaskDone { kind: String, summary: String },
+    PhoneSeen {
+        device: String,
+    },
+    /// A phone found files the library already has and will not send them.
+    Skipped {
+        device: String,
+        count: u64,
+    },
+    UploadProgress {
+        id: String,
+        name: String,
+        device: String,
+        received: u64,
+        size: u64,
+    },
+    Imported {
+        item: MediaItem,
+        device: String,
+    },
+    Duplicate {
+        name: String,
+        existing: MediaItem,
+        device: String,
+    },
+    Failed {
+        name: String,
+        error: String,
+        device: String,
+    },
+    Task {
+        kind: String,
+        done: u64,
+        total: u64,
+        label: String,
+    },
+    TaskDone {
+        kind: String,
+        summary: String,
+    },
     LibraryChanged,
 }
 
@@ -101,7 +133,10 @@ impl AppState {
     pub fn phone_urls(&self) -> Vec<String> {
         let port = *self.port.lock();
         let token = self.config.lock().token.clone();
-        lan_addresses().into_iter().map(|ip| format!("http://{ip}:{port}/phone#t={token}")).collect()
+        lan_addresses()
+            .into_iter()
+            .map(|ip| format!("http://{ip}:{port}/phone#t={token}"))
+            .collect()
     }
 }
 
@@ -137,7 +172,11 @@ impl ApiError {
 impl From<anyhow::Error> for ApiError {
     fn from(e: anyhow::Error) -> Self {
         if e.downcast_ref::<foto_core::CorruptFile>().is_some() {
-            return ApiError(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}"), Some(json!({"corrupt": true})));
+            return ApiError(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("{e:#}"),
+                Some(json!({"corrupt": true})),
+            );
         }
         ApiError(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}"), None)
     }
@@ -162,7 +201,9 @@ impl IntoResponse for ApiError {
 type ApiResult<T> = Result<T, ApiError>;
 
 /// Runs blocking library work off the async threads.
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> ApiResult<T> {
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T> + Send + 'static,
+) -> ApiResult<T> {
     Ok(tokio::task::spawn_blocking(f).await??)
 }
 
@@ -190,12 +231,21 @@ pub fn router(state: Shared) -> Router {
         .route("/m/uploads", post(m_begin))
         .route(
             "/m/uploads/{id}",
-            put(m_chunk).delete(m_cancel).layer(DefaultBodyLimit::max(MAX_CHUNK as usize + 64 * 1024)),
+            put(m_chunk)
+                .delete(m_cancel)
+                .layer(DefaultBodyLimit::max(MAX_CHUNK as usize + 64 * 1024)),
         )
         .route("/m/uploads/{id}/finish", post(m_finish))
-        .layer(middleware::from_fn_with_state(state.clone(), paired_phones_only));
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            paired_phones_only,
+        ));
 
-    Router::new().merge(desktop).merge(phone).fallback(static_files).with_state(state)
+    Router::new()
+        .merge(desktop)
+        .merge(phone)
+        .fallback(static_files)
+        .with_state(state)
 }
 
 /// Starts the server on `0.0.0.0:<port>` (or the next free port). Returns the
@@ -224,19 +274,35 @@ pub async fn start(state: Shared) -> Result<u16> {
 // ---- guards -----------------------------------------------------------------
 
 /// The desktop UI and its API answer only to this computer.
-async fn only_this_computer(ConnectInfo(addr): ConnectInfo<SocketAddr>, req: Request, next: Next) -> Response {
+async fn only_this_computer(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    req: Request,
+    next: Next,
+) -> Response {
     if !addr.ip().is_loopback() {
-        return (StatusCode::FORBIDDEN, "Foto's library is only open on the computer it runs on.").into_response();
+        return (
+            StatusCode::FORBIDDEN,
+            "Foto's library is only open on the computer it runs on.",
+        )
+            .into_response();
     }
     next.run(req).await
 }
 
 async fn paired_phones_only(State(st): State<Shared>, req: Request, next: Next) -> Response {
     let token = st.config.lock().token.clone();
-    let given = req.headers().get("x-foto-token").and_then(|v| v.to_str().ok()).unwrap_or("");
+    let given = req
+        .headers()
+        .get("x-foto-token")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
     if !constant_time_eq(given.as_bytes(), token.as_bytes()) {
-        return ApiError(StatusCode::UNAUTHORIZED, "This link is no longer paired. Scan the QR code on your computer again.".into(), None)
-            .into_response();
+        return ApiError(
+            StatusCode::UNAUTHORIZED,
+            "This link is no longer paired. Scan the QR code on your computer again.".into(),
+            None,
+        )
+        .into_response();
     }
     next.run(req).await
 }
@@ -259,7 +325,11 @@ async fn static_files(ConnectInfo(addr): ConnectInfo<SocketAddr>, uri: Uri) -> R
         path = "phone.html".into();
     }
     if path == "index.html" && !addr.ip().is_loopback() {
-        return (StatusCode::FORBIDDEN, "Foto's library is only open on the computer it runs on.").into_response();
+        return (
+            StatusCode::FORBIDDEN,
+            "Foto's library is only open on the computer it runs on.",
+        )
+            .into_response();
     }
     match WebAssets::get(&path) {
         Some(file) => {
@@ -284,7 +354,8 @@ async fn static_files(ConnectInfo(addr): ConnectInfo<SocketAddr>, uri: Uri) -> R
 
 async fn api_state(State(st): State<Shared>) -> ApiResult<Json<serde_json::Value>> {
     let lib = st.library();
-    let (stats, layout, uploads) = blocking(move || Ok((lib.stats()?, lib.layout()?, lib.open_uploads()?))).await?;
+    let (stats, layout, uploads) =
+        blocking(move || Ok((lib.stats()?, lib.layout()?, lib.open_uploads()?))).await?;
     let urls = st.phone_urls();
     let qr = urls.first().map(|u| qr_svg(u)).unwrap_or_default();
     Ok(Json(json!({
@@ -323,19 +394,28 @@ fn default_limit() -> u64 {
     200
 }
 
-async fn api_media(State(st): State<Shared>, Query(p): Query<Page>) -> ApiResult<Json<Vec<MediaItem>>> {
+async fn api_media(
+    State(st): State<Shared>,
+    Query(p): Query<Page>,
+) -> ApiResult<Json<Vec<MediaItem>>> {
     let lib = st.library();
-    Ok(Json(blocking(move || lib.list(p.offset, p.limit.min(2000))).await?))
+    Ok(Json(
+        blocking(move || lib.list(p.offset, p.limit.min(2000))).await?,
+    ))
 }
 
 async fn item_or_404(st: &Shared, id: i64) -> ApiResult<(Arc<Library>, MediaItem)> {
     let lib = st.library();
     let l2 = lib.clone();
     let item = blocking(move || l2.get(id)).await?;
-    item.map(|i| (lib, i)).ok_or(ApiError(StatusCode::NOT_FOUND, "no such item".into(), None))
+    item.map(|i| (lib, i))
+        .ok_or(ApiError(StatusCode::NOT_FOUND, "no such item".into(), None))
 }
 
-async fn api_item(State(st): State<Shared>, UrlPath(id): UrlPath<i64>) -> ApiResult<Json<MediaItem>> {
+async fn api_item(
+    State(st): State<Shared>,
+    UrlPath(id): UrlPath<i64>,
+) -> ApiResult<Json<MediaItem>> {
     Ok(Json(item_or_404(&st, id).await?.1))
 }
 
@@ -344,25 +424,45 @@ async fn api_thumb(State(st): State<Shared>, UrlPath(id): UrlPath<i64>) -> ApiRe
     let made = tokio::task::spawn_blocking(move || lib.thumbnail(&item)).await?;
     match made {
         Ok(path) => {
-            let bytes = tokio::fs::read(path).await.map_err(|e| ApiError::from(anyhow::Error::from(e)))?;
-            Ok(([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "public, max-age=31536000, immutable")], bytes)
+            let bytes = tokio::fs::read(path)
+                .await
+                .map_err(|e| ApiError::from(anyhow::Error::from(e)))?;
+            Ok((
+                [
+                    (header::CONTENT_TYPE, "image/jpeg"),
+                    (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+                ],
+                bytes,
+            )
                 .into_response())
         }
         Err(_) => Ok(StatusCode::NO_CONTENT.into_response()),
     }
 }
 
-async fn api_file(State(st): State<Shared>, UrlPath(id): UrlPath<i64>, req: Request) -> ApiResult<Response> {
+async fn api_file(
+    State(st): State<Shared>,
+    UrlPath(id): UrlPath<i64>,
+    req: Request,
+) -> ApiResult<Response> {
     let (lib, item) = item_or_404(&st, id).await?;
     let path = lib.abs_path(&item);
     // ServeFile answers Range requests, so videos can seek.
     let mut res = tower::ServiceExt::oneshot(
-        tower_http::services::ServeFile::new_with_mime(path, &foto_core::meta::mime_of(&item.original_name).parse().unwrap()),
+        tower_http::services::ServeFile::new_with_mime(
+            path,
+            &foto_core::meta::mime_of(&item.original_name)
+                .parse()
+                .unwrap(),
+        ),
         req,
     )
     .await
     .map_err(|e| ApiError::from(anyhow::Error::from(e)))?;
-    res.headers_mut().insert(header::CACHE_CONTROL, "private, max-age=3600".parse().unwrap());
+    res.headers_mut().insert(
+        header::CACHE_CONTROL,
+        "private, max-age=3600".parse().unwrap(),
+    );
     Ok(res.map(Body::new))
 }
 
@@ -377,11 +477,16 @@ async fn api_reveal(State(st): State<Shared>, UrlPath(id): UrlPath<i64>) -> ApiR
 fn reveal(path: &std::path::Path) -> Result<()> {
     #[cfg(target_os = "windows")]
     {
-        std::process::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn()?;
+        std::process::Command::new("explorer")
+            .arg(format!("/select,{}", path.display()))
+            .spawn()?;
     }
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open").arg("-R").arg(path).spawn()?;
+        std::process::Command::new("open")
+            .arg("-R")
+            .arg(path)
+            .spawn()?;
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
@@ -390,14 +495,20 @@ fn reveal(path: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
-async fn api_events(State(st): State<Shared>) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
+async fn api_events(
+    State(st): State<Shared>,
+) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
     let stream = BroadcastStream::new(st.events.subscribe()).filter_map(|e| {
-        e.ok().map(|e| Ok(SseEvent::default().data(serde_json::to_string(&e).unwrap_or_default())))
+        e.ok()
+            .map(|e| Ok(SseEvent::default().data(serde_json::to_string(&e).unwrap_or_default())))
     });
     Sse::new(stream).keep_alive(KeepAlive::default())
 }
 
-async fn api_layout_preview(State(st): State<Shared>, Json(layout): Json<Layout>) -> ApiResult<Json<serde_json::Value>> {
+async fn api_layout_preview(
+    State(st): State<Shared>,
+    Json(layout): Json<Layout>,
+) -> ApiResult<Json<serde_json::Value>> {
     if let Err(e) = layout.validate() {
         return Ok(Json(json!({ "error": format!("{e:#}") })));
     }
@@ -407,26 +518,44 @@ async fn api_layout_preview(State(st): State<Shared>, Json(layout): Json<Layout>
     Ok(Json(json!({ "moves": plan.len(), "samples": samples })))
 }
 
-async fn api_set_layout(State(st): State<Shared>, Json(layout): Json<Layout>) -> ApiResult<StatusCode> {
-    layout.validate().map_err(|e| ApiError::bad(format!("{e:#}")))?;
+async fn api_set_layout(
+    State(st): State<Shared>,
+    Json(layout): Json<Layout>,
+) -> ApiResult<StatusCode> {
+    layout
+        .validate()
+        .map_err(|e| ApiError::bad(format!("{e:#}")))?;
     let lib = st.library();
     blocking(move || lib.set_layout(&layout)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn api_reorganize(State(st): State<Shared>, Json(layout): Json<Layout>) -> ApiResult<StatusCode> {
-    layout.validate().map_err(|e| ApiError::bad(format!("{e:#}")))?;
+async fn api_reorganize(
+    State(st): State<Shared>,
+    Json(layout): Json<Layout>,
+) -> ApiResult<StatusCode> {
+    layout
+        .validate()
+        .map_err(|e| ApiError::bad(format!("{e:#}")))?;
     let lib = st.library();
     let st2 = st.clone();
     tokio::task::spawn_blocking(move || {
         let res = lib.reorganize(&layout, |done, total| {
-            st2.emit(Event::Task { kind: "reorganize".into(), done: done as u64, total: total as u64, label: "Moving files".into() })
+            st2.emit(Event::Task {
+                kind: "reorganize".into(),
+                done: done as u64,
+                total: total as u64,
+                label: "Moving files".into(),
+            })
         });
         let summary = match res {
             Ok(n) => format!("Moved {n} files into the new layout"),
             Err(e) => format!("Reorganizing stopped: {e:#}"),
         };
-        st2.emit(Event::TaskDone { kind: "reorganize".into(), summary });
+        st2.emit(Event::TaskDone {
+            kind: "reorganize".into(),
+            summary,
+        });
         st2.emit(Event::LibraryChanged);
     });
     Ok(StatusCode::ACCEPTED)
@@ -444,26 +573,53 @@ struct FolderReq {
     path: PathBuf,
 }
 
-async fn api_import_folder(State(st): State<Shared>, Json(req): Json<FolderReq>) -> ApiResult<StatusCode> {
+async fn api_import_folder(
+    State(st): State<Shared>,
+    Json(req): Json<FolderReq>,
+) -> ApiResult<StatusCode> {
     if !req.path.is_dir() {
-        return Err(ApiError::bad(format!("{} is not a folder", req.path.display())));
+        return Err(ApiError::bad(format!(
+            "{} is not a folder",
+            req.path.display()
+        )));
     }
     let lib = st.library();
     let st2 = st.clone();
-    let source = req.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Import".into());
+    let source = req
+        .path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "Import".into());
     tokio::task::spawn_blocking(move || {
         let mut done = 0u64;
         let report = lib.import_folder(&req.path, &source, |path, res| {
             done += 1;
-            let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
             match res {
-                Ok(Outcome::Imported { item }) => st2.emit(Event::Imported { item: item.clone(), device: source.clone() }),
-                Ok(Outcome::Duplicate { existing }) => {
-                    st2.emit(Event::Duplicate { name: name.clone(), existing: existing.clone(), device: source.clone() })
-                }
-                Err(e) => st2.emit(Event::Failed { name: name.clone(), error: format!("{e:#}"), device: source.clone() }),
+                Ok(Outcome::Imported { item }) => st2.emit(Event::Imported {
+                    item: item.clone(),
+                    device: source.clone(),
+                }),
+                Ok(Outcome::Duplicate { existing }) => st2.emit(Event::Duplicate {
+                    name: name.clone(),
+                    existing: existing.clone(),
+                    device: source.clone(),
+                }),
+                Err(e) => st2.emit(Event::Failed {
+                    name: name.clone(),
+                    error: format!("{e:#}"),
+                    device: source.clone(),
+                }),
             }
-            st2.emit(Event::Task { kind: "import".into(), done, total: 0, label: name });
+            st2.emit(Event::Task {
+                kind: "import".into(),
+                done,
+                total: 0,
+                label: name,
+            });
         });
         st2.emit(Event::TaskDone {
             kind: "import".into(),
@@ -471,14 +627,21 @@ async fn api_import_folder(State(st): State<Shared>, Json(req): Json<FolderReq>)
                 "Imported {} new, skipped {} already in the library{}",
                 report.imported,
                 report.duplicates,
-                if report.failed.is_empty() { String::new() } else { format!(", {} failed", report.failed.len()) }
+                if report.failed.is_empty() {
+                    String::new()
+                } else {
+                    format!(", {} failed", report.failed.len())
+                }
             ),
         });
     });
     Ok(StatusCode::ACCEPTED)
 }
 
-async fn api_switch_library(State(st): State<Shared>, Json(req): Json<FolderReq>) -> ApiResult<StatusCode> {
+async fn api_switch_library(
+    State(st): State<Shared>,
+    Json(req): Json<FolderReq>,
+) -> ApiResult<StatusCode> {
     let path = req.path.clone();
     let lib = blocking(move || Library::open(&path)).await?;
     *st.lib.write() = Arc::new(lib);
@@ -504,13 +667,19 @@ struct Hello {
 async fn m_hello(State(st): State<Shared>, Json(h): Json<Hello>) -> Json<serde_json::Value> {
     st.emit(Event::PhoneSeen { device: h.device });
     let lib = st.library();
-    let name = lib.root().file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Foto".into());
+    let name = lib
+        .root()
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "Foto".into());
     Json(json!({ "library": name, "max_chunk": MAX_CHUNK }))
 }
 
 #[derive(Deserialize)]
 struct CheckReq {
     files: Vec<CheckFile>,
+    #[serde(default)]
+    device: String,
 }
 #[derive(Deserialize)]
 struct CheckFile {
@@ -518,9 +687,23 @@ struct CheckFile {
     quick: String,
 }
 
-async fn m_check(State(st): State<Shared>, Json(req): Json<CheckReq>) -> ApiResult<Json<serde_json::Value>> {
+async fn m_check(
+    State(st): State<Shared>,
+    Json(req): Json<CheckReq>,
+) -> ApiResult<Json<serde_json::Value>> {
     let lib = st.library();
-    let known = blocking(move || req.files.iter().map(|f| lib.probably_known(f.size, &f.quick)).collect::<Result<Vec<_>>>()).await?;
+    let device = req.device.clone();
+    let known = blocking(move || {
+        req.files
+            .iter()
+            .map(|f| lib.probably_known(f.size, &f.quick))
+            .collect::<Result<Vec<_>>>()
+    })
+    .await?;
+    let count = known.iter().filter(|k| **k).count() as u64;
+    if count > 0 {
+        st.emit(Event::Skipped { device, count });
+    }
     Ok(Json(json!({ "known": known })))
 }
 
@@ -534,9 +717,16 @@ struct BeginReq {
     device: String,
 }
 
-async fn m_begin(State(st): State<Shared>, Json(r): Json<BeginReq>) -> ApiResult<Json<foto_core::uploads::UploadState>> {
+async fn m_begin(
+    State(st): State<Shared>,
+    Json(r): Json<BeginReq>,
+) -> ApiResult<Json<foto_core::uploads::UploadState>> {
     if foto_core::meta::kind_of(&r.name).is_none() {
-        return Err(ApiError(StatusCode::UNSUPPORTED_MEDIA_TYPE, format!("{} is not a photo or video", r.name), None));
+        return Err(ApiError(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            format!("{} is not a photo or video", r.name),
+            None,
+        ));
     }
     let lib = st.library();
     let state = blocking(move || {
@@ -565,7 +755,11 @@ async fn m_chunk(
     headers: HeaderMap,
     body: Bytes,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let chunk_hash = headers.get("x-chunk-hash").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let chunk_hash = headers
+        .get("x-chunk-hash")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
     let lib = st.library();
     let id2 = id.clone();
     let res = tokio::task::spawn_blocking(move || {
@@ -575,7 +769,13 @@ async fn m_chunk(
     .await?;
     match res {
         (Ok(received), Some(up)) => {
-            st.emit(Event::UploadProgress { id, name: up.name, device: up.device, received, size: up.size });
+            st.emit(Event::UploadProgress {
+                id,
+                name: up.name,
+                device: up.device,
+                received,
+                size: up.size,
+            });
             Ok(Json(json!({ "received": received })))
         }
         (Ok(received), None) => Ok(Json(json!({ "received": received }))),
@@ -584,9 +784,21 @@ async fn m_chunk(
             format!("expected the chunk at byte {received}"),
             Some(json!({ "received": received })),
         )),
-        (Err(ChunkError::Damaged), _) => Err(ApiError(StatusCode::UNPROCESSABLE_ENTITY, "the chunk was damaged on the way".into(), Some(json!({"damaged": true})))),
-        (Err(ChunkError::Unknown), _) => Err(ApiError(StatusCode::NOT_FOUND, "unknown upload".into(), None)),
-        (Err(ChunkError::TooLarge), _) => Err(ApiError(StatusCode::PAYLOAD_TOO_LARGE, "the chunk is too large".into(), None)),
+        (Err(ChunkError::Damaged), _) => Err(ApiError(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "the chunk was damaged on the way".into(),
+            Some(json!({"damaged": true})),
+        )),
+        (Err(ChunkError::Unknown), _) => Err(ApiError(
+            StatusCode::NOT_FOUND,
+            "unknown upload".into(),
+            None,
+        )),
+        (Err(ChunkError::TooLarge), _) => Err(ApiError(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "the chunk is too large".into(),
+            None,
+        )),
         (Err(ChunkError::Io(e)), _) => Err(ApiError::from(e)),
     }
 }
@@ -596,7 +808,11 @@ struct FinishReq {
     hash: String,
 }
 
-async fn m_finish(State(st): State<Shared>, UrlPath(id): UrlPath<String>, Json(r): Json<FinishReq>) -> ApiResult<Json<Outcome>> {
+async fn m_finish(
+    State(st): State<Shared>,
+    UrlPath(id): UrlPath<String>,
+    Json(r): Json<FinishReq>,
+) -> ApiResult<Json<Outcome>> {
     let lib = st.library();
     let id2 = id.clone();
     let up = {
@@ -607,9 +823,20 @@ async fn m_finish(State(st): State<Shared>, UrlPath(id): UrlPath<String>, Json(r
     let (name, device) = up.map(|u| (u.name, u.device)).unwrap_or_default();
     let res = blocking(move || lib.finish_upload(&id2, &r.hash)).await;
     match &res {
-        Ok(Outcome::Imported { item }) => st.emit(Event::Imported { item: item.clone(), device }),
-        Ok(Outcome::Duplicate { existing }) => st.emit(Event::Duplicate { name, existing: existing.clone(), device }),
-        Err(e) => st.emit(Event::Failed { name, error: e.1.clone(), device }),
+        Ok(Outcome::Imported { item }) => st.emit(Event::Imported {
+            item: item.clone(),
+            device,
+        }),
+        Ok(Outcome::Duplicate { existing }) => st.emit(Event::Duplicate {
+            name,
+            existing: existing.clone(),
+            device,
+        }),
+        Err(e) => st.emit(Event::Failed {
+            name,
+            error: e.1.clone(),
+            device,
+        }),
     }
     res.map(Json)
 }

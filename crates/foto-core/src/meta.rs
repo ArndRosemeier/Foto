@@ -31,10 +31,12 @@ impl MediaKind {
 }
 
 const PHOTO_EXT: &[&str] = &[
-    "jpg", "jpeg", "png", "heic", "heif", "avif", "webp", "gif", "tif", "tiff", "bmp", "dng", "cr2",
-    "cr3", "nef", "arw", "orf", "rw2", "raf", "srw", "pef",
+    "jpg", "jpeg", "png", "heic", "heif", "avif", "webp", "gif", "tif", "tiff", "bmp", "dng",
+    "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf", "srw", "pef",
 ];
-const VIDEO_EXT: &[&str] = &["mp4", "mov", "m4v", "avi", "mkv", "3gp", "webm", "mts", "m2ts"];
+const VIDEO_EXT: &[&str] = &[
+    "mp4", "mov", "m4v", "avi", "mkv", "3gp", "webm", "mts", "m2ts",
+];
 
 /// Lowercase extension of a file name, without the dot.
 pub fn extension(name: &str) -> String {
@@ -88,24 +90,42 @@ pub struct Meta {
 pub fn read_meta(path: &Path, kind: MediaKind) -> Meta {
     match kind {
         MediaKind::Photo => read_exif(path).unwrap_or_default(),
-        MediaKind::Video => Meta { taken: read_mp4_created(path), camera: None },
+        MediaKind::Video => Meta {
+            taken: read_mp4_created(path),
+            camera: None,
+        },
     }
 }
 
 fn read_exif(path: &Path) -> Option<Meta> {
     let file = File::open(path).ok()?;
-    let exif = exif::Reader::new().read_from_container(&mut BufReader::new(file)).ok()?;
+    let exif = exif::Reader::new()
+        .read_from_container(&mut BufReader::new(file))
+        .ok()?;
     let text = |tag| {
         exif.get_field(tag, exif::In::PRIMARY)
-            .map(|f| f.display_value().to_string().trim_matches('"').trim().to_string())
+            .map(|f| {
+                f.display_value()
+                    .to_string()
+                    .trim_matches('"')
+                    .trim()
+                    .to_string()
+            })
             .filter(|s| !s.is_empty())
     };
-    let taken = [exif::Tag::DateTimeOriginal, exif::Tag::DateTimeDigitized, exif::Tag::DateTime]
-        .into_iter()
-        .find_map(|t| text(t).and_then(|s| parse_exif_date(&s)));
+    let taken = [
+        exif::Tag::DateTimeOriginal,
+        exif::Tag::DateTimeDigitized,
+        exif::Tag::DateTime,
+    ]
+    .into_iter()
+    .find_map(|t| text(t).and_then(|s| parse_exif_date(&s)));
     let make = text(exif::Tag::Make);
     let model = text(exif::Tag::Model);
-    Some(Meta { taken, camera: camera_name(make.as_deref(), model.as_deref()) })
+    Some(Meta {
+        taken,
+        camera: camera_name(make.as_deref(), model.as_deref()),
+    })
 }
 
 /// EXIF dates come as `2024:05:17 14:03:22` (display_value gives `2024-05-17 14:03:22`).
@@ -124,16 +144,22 @@ pub fn camera_name(make: Option<&str>, model: Option<&str>) -> Option<String> {
     let model = model.map(str::trim).filter(|m| !m.is_empty());
     let make = make.map(str::trim).filter(|m| !m.is_empty());
     let pretty_make = make.map(|m| {
-        let m = m.trim_end_matches(" CORPORATION").trim_end_matches(" Corporation");
+        let m = m
+            .trim_end_matches(" CORPORATION")
+            .trim_end_matches(" Corporation");
         if m.chars().all(|c| !c.is_lowercase()) && m.len() > 3 {
             let mut c = m.chars();
-            c.next().map(|f| f.to_string() + &c.as_str().to_lowercase()).unwrap_or_default()
+            c.next()
+                .map(|f| f.to_string() + &c.as_str().to_lowercase())
+                .unwrap_or_default()
         } else {
             m.to_string()
         }
     });
     match (pretty_make, model) {
-        (Some(mk), Some(md)) if md.to_lowercase().starts_with(&mk.to_lowercase()) => Some(md.to_string()),
+        (Some(mk), Some(md)) if md.to_lowercase().starts_with(&mk.to_lowercase()) => {
+            Some(md.to_string())
+        }
         (Some(mk), Some(md)) if mk == "Apple" => Some(md.to_string()),
         (Some(mk), Some(md)) => Some(format!("{mk} {md}")),
         (None, Some(md)) => Some(md.to_string()),

@@ -27,7 +27,9 @@ impl Library {
             bail!("no thumbnail for videos");
         }
         let src = self.abs_path(item);
-        let mut decoder = ImageReader::open(&src)?.with_guessed_format()?.into_decoder()?;
+        let mut decoder = ImageReader::open(&src)?
+            .with_guessed_format()?
+            .into_decoder()?;
         let orientation = decoder.orientation()?;
         let mut img = DynamicImage::from_decoder(decoder)?;
         img.apply_orientation(orientation);

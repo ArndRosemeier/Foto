@@ -9,7 +9,7 @@
 //! whole file and the library compares it with what it holds.
 
 use anyhow::{anyhow, Result};
-use chrono::{Local, NaiveDateTime};
+use chrono::Local;
 use parking_lot::Mutex;
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
@@ -53,7 +53,9 @@ pub enum ChunkError {
     /// No upload with that id (finished, or dropped as stale).
     Unknown,
     /// The chunk does not start where the upload stands; resend from `received`.
-    WrongOffset { received: u64 },
+    WrongOffset {
+        received: u64,
+    },
     /// The bytes do not match the hash sent with them (damaged on the way).
     Damaged,
     /// More bytes than the file has, or a chunk over [`MAX_CHUNK`].
@@ -65,7 +67,9 @@ impl std::fmt::Display for ChunkError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ChunkError::Unknown => write!(f, "unknown upload"),
-            ChunkError::WrongOffset { received } => write!(f, "expected the chunk at byte {received}"),
+            ChunkError::WrongOffset { received } => {
+                write!(f, "expected the chunk at byte {received}")
+            }
             ChunkError::Damaged => write!(f, "the chunk was damaged on the way"),
             ChunkError::TooLarge => write!(f, "the chunk is too large"),
             ChunkError::Io(e) => write!(f, "{e:#}"),
@@ -80,7 +84,11 @@ impl Library {
     }
 
     fn lock_for(&self, id: &str) -> Arc<Mutex<()>> {
-        self.upload_locks.lock().entry(id.to_string()).or_default().clone()
+        self.upload_locks
+            .lock()
+            .entry(id.to_string())
+            .or_default()
+            .clone()
     }
 
     /// Opens an upload, or picks up the one already open for the same file.
@@ -101,15 +109,29 @@ impl Library {
                 // Trust only what was counted: drop any bytes written after the last sync.
                 let part = self.part_path(&id);
                 let on_disk = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-                let received = if on_disk < received as u64 { 0 } else { received as u64 };
-                let f = OpenOptions::new().create(true).write(true).truncate(false).open(&part)?;
+                let received = if on_disk < received as u64 {
+                    0
+                } else {
+                    received as u64
+                };
+                let f = OpenOptions::new()
+                    .create(true)
+                    .write(true)
+                    .truncate(false)
+                    .open(&part)?;
                 f.set_len(received)?;
                 f.sync_all()?;
                 self.conn().execute(
                     "UPDATE uploads SET received = ?1, updated_at = ?2, device = ?3 WHERE id = ?4",
                     params![received as i64, now, n.device, id],
                 )?;
-                return Ok(UploadState { id, name: n.name.into(), size: n.size, received, device: n.device.into() });
+                return Ok(UploadState {
+                    id,
+                    name: n.name.into(),
+                    size: n.size,
+                    received,
+                    device: n.device.into(),
+                });
             }
             self.cancel_upload(&id)?;
         }
@@ -120,28 +142,40 @@ impl Library {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?8)",
             params![id, n.client_key, n.name, n.size as i64, n.last_modified, n.quick, n.device, now],
         )?;
-        Ok(UploadState { id, name: n.name.into(), size: n.size, received: 0, device: n.device.into() })
+        Ok(UploadState {
+            id,
+            name: n.name.into(),
+            size: n.size,
+            received: 0,
+            device: n.device.into(),
+        })
     }
 
     pub fn upload_state(&self, id: &str) -> Result<Option<UploadState>> {
         Ok(self
             .conn()
-            .query_row("SELECT id, name, size, received, device FROM uploads WHERE id = ?1", [id], |r| {
-                Ok(UploadState {
-                    id: r.get(0)?,
-                    name: r.get(1)?,
-                    size: r.get::<_, i64>(2)? as u64,
-                    received: r.get::<_, i64>(3)? as u64,
-                    device: r.get(4)?,
-                })
-            })
+            .query_row(
+                "SELECT id, name, size, received, device FROM uploads WHERE id = ?1",
+                [id],
+                |r| {
+                    Ok(UploadState {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        size: r.get::<_, i64>(2)? as u64,
+                        received: r.get::<_, i64>(3)? as u64,
+                        device: r.get(4)?,
+                    })
+                },
+            )
             .optional()?)
     }
 
     /// Uploads not finished yet (for the desktop's transfer list).
     pub fn open_uploads(&self) -> Result<Vec<UploadState>> {
         let c = self.conn();
-        let mut st = c.prepare("SELECT id, name, size, received, device FROM uploads ORDER BY updated_at DESC")?;
+        let mut st = c.prepare(
+            "SELECT id, name, size, received, device FROM uploads ORDER BY updated_at DESC",
+        )?;
         let rows = st.query_map([], |r| {
             Ok(UploadState {
                 id: r.get(0)?,
@@ -155,16 +189,27 @@ impl Library {
     }
 
     /// Adds a verified chunk at `offset`. Returns the new received count.
-    pub fn write_chunk(&self, id: &str, offset: u64, bytes: &[u8], chunk_hash: &str) -> Result<u64, ChunkError> {
+    pub fn write_chunk(
+        &self,
+        id: &str,
+        offset: u64,
+        bytes: &[u8],
+        chunk_hash: &str,
+    ) -> Result<u64, ChunkError> {
         if bytes.len() as u64 > MAX_CHUNK {
             return Err(ChunkError::TooLarge);
         }
         let lock = self.lock_for(id);
         let _g = lock.lock();
-        let st = self.upload_state(id).map_err(ChunkError::Io)?.ok_or(ChunkError::Unknown)?;
+        let st = self
+            .upload_state(id)
+            .map_err(ChunkError::Io)?
+            .ok_or(ChunkError::Unknown)?;
         if offset != st.received {
             // A repeat of the chunk just counted (its answer was lost): say where we are.
-            return Err(ChunkError::WrongOffset { received: st.received });
+            return Err(ChunkError::WrongOffset {
+                received: st.received,
+            });
         }
         if st.received + bytes.len() as u64 > st.size {
             return Err(ChunkError::TooLarge);
@@ -173,7 +218,10 @@ impl Library {
             return Err(ChunkError::Damaged);
         }
         let io = |e: std::io::Error| ChunkError::Io(e.into());
-        let mut f = OpenOptions::new().write(true).open(self.part_path(id)).map_err(io)?;
+        let mut f = OpenOptions::new()
+            .write(true)
+            .open(self.part_path(id))
+            .map_err(io)?;
         f.set_len(offset).map_err(io)?;
         f.seek(SeekFrom::Start(offset)).map_err(io)?;
         f.write_all(bytes).map_err(io)?;
@@ -192,40 +240,42 @@ impl Library {
     pub fn finish_upload(&self, id: &str, full_hash: &str) -> Result<Outcome> {
         let lock = self.lock_for(id);
         let _g = lock.lock();
-        let (name, size, received, last_modified, device): (String, i64, i64, Option<i64>, String) = self
-            .conn()
-            .query_row(
-                "SELECT name, size, received, last_modified, device FROM uploads WHERE id = ?1",
-                [id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-            )
-            .optional()?
-            .ok_or_else(|| anyhow!("unknown upload"))?;
+        let (name, size, received, last_modified, device): (String, i64, i64, Option<i64>, String) =
+            self.conn()
+                .query_row(
+                    "SELECT name, size, received, last_modified, device FROM uploads WHERE id = ?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                )
+                .optional()?
+                .ok_or_else(|| anyhow!("unknown upload"))?;
         if received != size {
             anyhow::bail!("the upload is not complete: {received} of {size} bytes");
         }
         let fallback = last_modified
-            .and_then(|ms| chrono::DateTime::from_timestamp_millis(ms))
+            .and_then(chrono::DateTime::from_timestamp_millis)
             .map(|d| d.with_timezone(&Local).naive_local());
         let part = self.part_path(id);
         let res = self.ingest(&Incoming {
             path: &part,
             original_name: &name,
             source: &device,
-            fallback_time: fallback.map(|d: NaiveDateTime| d),
+            fallback_time: fallback,
             expected_hash: Some(full_hash),
             transfer: Transfer::Move,
         });
         // Stored, a duplicate, or damaged: either way this upload is over.
         // (A damaged file has been deleted by ingest; the phone starts it again.)
-        self.conn().execute("DELETE FROM uploads WHERE id = ?1", [id])?;
+        self.conn()
+            .execute("DELETE FROM uploads WHERE id = ?1", [id])?;
         let _ = fs::remove_file(&part);
         self.upload_locks.lock().remove(id);
         res
     }
 
     pub fn cancel_upload(&self, id: &str) -> Result<()> {
-        self.conn().execute("DELETE FROM uploads WHERE id = ?1", [id])?;
+        self.conn()
+            .execute("DELETE FROM uploads WHERE id = ?1", [id])?;
         let _ = fs::remove_file(self.part_path(id));
         self.upload_locks.lock().remove(id);
         Ok(())
@@ -243,8 +293,11 @@ impl Library {
         for id in stale {
             self.cancel_upload(&id)?;
         }
-        let live: std::collections::HashSet<String> =
-            self.open_uploads()?.into_iter().map(|u| format!("{}.part", u.id)).collect();
+        let live: std::collections::HashSet<String> = self
+            .open_uploads()?
+            .into_iter()
+            .map(|u| format!("{}.part", u.id))
+            .collect();
         for e in fs::read_dir(self.foto_dir().join("incoming"))?.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
             if !live.contains(&name) {

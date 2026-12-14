@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "The main window shows the local Foto server's UI; it needs no Tauri commands.",
+  "windows": ["main"],
+  "permissions": []
+}

@@ -2,3 +2,5 @@
 node_modules/
 /web/dist
 *.foto-part
+/app/target
+/app/gen

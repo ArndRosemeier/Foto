@@ -9,7 +9,9 @@ use std::path::PathBuf;
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
         .init();
     let mut args = std::env::args().skip(1);
     let config_path = Config::default_path();
@@ -17,8 +19,15 @@ async fn main() -> Result<()> {
     let mut open_ui = true;
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--library" => config.library = PathBuf::from(args.next().expect("--library needs a folder")),
-            "--port" => config.port = args.next().and_then(|p| p.parse().ok()).expect("--port needs a number"),
+            "--library" => {
+                config.library = PathBuf::from(args.next().expect("--library needs a folder"))
+            }
+            "--port" => {
+                config.port = args
+                    .next()
+                    .and_then(|p| p.parse().ok())
+                    .expect("--port needs a number")
+            }
             "--no-open" => open_ui = false,
             "-h" | "--help" => {
                 println!("foto [--library <folder>] [--port <n>] [--no-open]");
