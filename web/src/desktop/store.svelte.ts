@@ -1,5 +1,5 @@
 // Shared desktop state: the library, transfers in flight, toasts.
-import { api, events, type AppState, type MediaItem, type ServerEvent } from '../lib/api';
+import { api, events, type AppState, type DeviceView, type MediaItem, type ServerEvent } from '../lib/api';
 
 export interface Transfer {
   id: string;
@@ -28,6 +28,7 @@ class Store {
   phones = $state<Record<string, number>>({});
   /** Files phones did not send because the library already had them. */
   skipped = $state(0);
+  devices = $state<DeviceView[]>([]);
   toasts = $state<Toast[]>([]);
   task = $state<{ kind: string; done: number; total: number; label: string } | null>(null);
   private toastId = 0;
@@ -109,6 +110,12 @@ class Store {
         this.task = null;
         this.toast('ok', e.summary);
         break;
+      case 'devices': {
+        const before = new Set(this.devices.map((d) => d.id));
+        for (const d of e.devices) if (!before.has(d.id)) this.toast('info', `${d.name} plugged in`);
+        this.devices = e.devices;
+        break;
+      }
       case 'library_changed':
         this.refresh();
         this.loadItems();
@@ -119,6 +126,7 @@ class Store {
   start() {
     this.refresh();
     this.loadItems();
+    api.devices().then((d) => (this.devices = d));
     return events((e) => this.handle(e));
   }
 }

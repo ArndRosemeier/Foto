@@ -44,6 +44,16 @@ CREATE TABLE IF NOT EXISTS moves (
     to_rel   TEXT NOT NULL
 );
 
+-- What each device or watched folder has already given us, so a second
+-- import skips those files without reading them again.
+CREATE TABLE IF NOT EXISTS device_files (
+    device TEXT NOT NULL,
+    key    TEXT NOT NULL,
+    size   INTEGER NOT NULL,
+    hash   TEXT NOT NULL,
+    PRIMARY KEY (device, key, size)
+);
+
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL

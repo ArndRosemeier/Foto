@@ -1,0 +1,24 @@
+[package]
+name = "foto-devices"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Where photos come from besides Wi-Fi: phones on a USB cable (Windows Portable Devices), camera cards and drives"
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Devices_PortableDevices",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_Storage_FileSystem",
+] }
+
+[dev-dependencies]
+tempfile = "3"

@@ -4,6 +4,8 @@
   import { store } from './store.svelte';
   import { api } from '../lib/api';
   import { formatBytes } from '../lib/media';
+  import Cable from './Cable.svelte';
+  import Bluetooth from './Bluetooth.svelte';
 
   let folder = $state('');
   let busy = $state(false);
@@ -93,6 +95,11 @@
     </section>
   </div>
 
+  <div class="cols second">
+    <div in:fly={{ y: 20, duration: 500, delay: 120 }}><Cable /></div>
+    <div in:fly={{ y: 20, duration: 500, delay: 180 }}><Bluetooth /></div>
+  </div>
+
   {#if store.transfers.length || store.skipped}
     <section class="transfers" in:fade>
       <div class="t-head">
@@ -143,6 +150,11 @@
     display: grid;
     grid-template-columns: 1.6fr 1fr;
     gap: 18px;
+  }
+  .second {
+    margin-top: 18px;
+    grid-template-columns: 1.6fr 1fr;
+    align-items: start;
   }
   .card {
     background: var(--panel);

@@ -9,6 +9,7 @@
 //! stored, duplicates skipped) through one event stream, `/api/events`.
 
 pub mod config;
+mod devices;
 
 use anyhow::{Context, Result};
 use axum::{
@@ -88,6 +89,10 @@ pub enum Event {
         summary: String,
     },
     LibraryChanged,
+    /// The plugged-in devices and what each holds.
+    Devices {
+        devices: Vec<devices::DeviceView>,
+    },
 }
 
 pub struct AppState {
@@ -97,12 +102,24 @@ pub struct AppState {
     config_path: Option<PathBuf>,
     events: broadcast::Sender<Event>,
     port: Mutex<u16>,
+    sources: devices::Sources,
+    devices: Mutex<std::collections::BTreeMap<String, devices::DeviceView>>,
+    watch_seen: Mutex<devices::Seen>,
 }
 
 type Shared = Arc<AppState>;
 
 impl AppState {
     pub fn new(config: Config, config_path: Option<PathBuf>) -> Result<Shared> {
+        Self::with_sources(config, config_path, foto_devices::sources())
+    }
+
+    /// With the given device sources (tests use fake ones).
+    pub fn with_sources(
+        config: Config,
+        config_path: Option<PathBuf>,
+        sources: Vec<Box<dyn foto_devices::Source>>,
+    ) -> Result<Shared> {
         let lib = Library::open(&config.library)?;
         let (events, _) = broadcast::channel(1024);
         Ok(Arc::new(AppState {
@@ -111,6 +128,9 @@ impl AppState {
             config: Mutex::new(config),
             config_path,
             events,
+            sources: Arc::new(sources),
+            devices: Default::default(),
+            watch_seen: Default::default(),
         }))
     }
 
@@ -223,6 +243,15 @@ pub fn router(state: Shared) -> Router {
         .route("/api/import-folder", post(api_import_folder))
         .route("/api/library", post(api_switch_library))
         .route("/api/pairing/reset", post(api_reset_pairing))
+        .route("/api/devices", get(api_devices))
+        .route("/api/devices/scan", post(api_device_scan))
+        .route("/api/devices/import", post(api_device_import))
+        .route("/api/devices/auto", post(api_device_auto))
+        .route(
+            "/api/watch-folders",
+            get(api_watch_folders).put(api_set_watch_folders),
+        )
+        .route("/api/bluetooth/receive", post(api_bluetooth_receive))
         .layer(middleware::from_fn(only_this_computer));
 
     let phone = Router::new()
@@ -262,6 +291,7 @@ pub async fn start(state: Shared) -> Result<u16> {
     let listener = listener.with_context(|| format!("no free port from {wanted}"))?;
     let port = listener.local_addr()?.port();
     *state.port.lock() = port;
+    tokio::spawn(devices::run(state.clone()));
     let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
     tokio::spawn(async move {
         if let Err(e) = axum::serve(listener, app).await {
@@ -654,6 +684,64 @@ async fn api_switch_library(
 async fn api_reset_pairing(State(st): State<Shared>) -> ApiResult<StatusCode> {
     st.config.lock().token = Config::new_token();
     st.save_config()?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---- devices, watched folders, Bluetooth ------------------------------------
+
+async fn api_devices(State(st): State<Shared>) -> Json<Vec<devices::DeviceView>> {
+    Json(st.devices.lock().values().cloned().collect())
+}
+
+#[derive(Deserialize)]
+struct DeviceReq {
+    id: String,
+    #[serde(default)]
+    on: bool,
+}
+
+async fn api_device_scan(State(st): State<Shared>, Json(r): Json<DeviceReq>) -> StatusCode {
+    tokio::task::spawn_blocking(move || devices::scan(&st, &r.id));
+    StatusCode::ACCEPTED
+}
+
+async fn api_device_import(State(st): State<Shared>, Json(r): Json<DeviceReq>) -> StatusCode {
+    tokio::task::spawn_blocking(move || devices::import(&st, &r.id));
+    StatusCode::ACCEPTED
+}
+
+async fn api_device_auto(
+    State(st): State<Shared>,
+    Json(r): Json<DeviceReq>,
+) -> ApiResult<StatusCode> {
+    let s2 = st.clone();
+    blocking(move || devices::set_auto(&s2, &r.id, r.on)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn api_watch_folders(State(st): State<Shared>) -> ApiResult<Json<serde_json::Value>> {
+    let s2 = st.clone();
+    let folders = blocking(move || Ok(devices::watch_folders(&s2))).await?;
+    Ok(Json(
+        json!({ "folders": folders, "inbox": devices::default_inbox(), "bluetooth_here": cfg!(windows) }),
+    ))
+}
+
+async fn api_set_watch_folders(
+    State(st): State<Shared>,
+    Json(folders): Json<Vec<devices::WatchFolder>>,
+) -> ApiResult<StatusCode> {
+    devices::check_watch_folders(&st, &folders).map_err(|e| ApiError::bad(format!("{e:#}")))?;
+    for f in &folders {
+        std::fs::create_dir_all(&f.path)
+            .map_err(|e| ApiError::bad(format!("cannot use {}: {e}", f.path.display())))?;
+    }
+    st.library().set_setting(devices::WATCH_KEY, &folders)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn api_bluetooth_receive() -> ApiResult<StatusCode> {
+    devices::bluetooth_receive().map_err(|e| ApiError::bad(format!("{e:#}")))?;
     Ok(StatusCode::NO_CONTENT)
 }
 

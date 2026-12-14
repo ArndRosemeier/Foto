@@ -437,3 +437,66 @@ fn quick_fingerprint_reference_value_shared_with_the_web_app() {
         "f25817aa166566f4b0fb7577ae2eefa52ceb392185721a146694cd23be237282"
     );
 }
+
+#[test]
+fn a_device_import_skips_what_it_gave_before_and_survives_a_pulled_cable() {
+    let (_dir, lib) = lib();
+    let bytes = jpeg_with_exif(50, "2024:02:03 04:05:06", "Google", "Pixel 8");
+    let f = devices::DeviceFile {
+        device: "usb:pixel",
+        key: "o1A",
+        name: "PXL_1.jpg",
+        size: bytes.len() as u64,
+        modified: None,
+        source: "Pixel 8 (USB)",
+    };
+    assert!(!lib.device_file_known("usb:pixel", "o1A", f.size).unwrap());
+    // The cable comes out half-way: nothing is stored, nothing remembered.
+    let mut half = std::io::Cursor::new(bytes[..bytes.len() / 2].to_vec());
+    assert!(lib.import_from_device(&f, &mut half).is_err());
+    assert!(!lib.device_file_known("usb:pixel", "o1A", f.size).unwrap());
+    assert_eq!(
+        std::fs::read_dir(lib.root().join(".foto/incoming"))
+            .unwrap()
+            .count(),
+        0
+    );
+    let Outcome::Imported { item } = lib
+        .import_from_device(&f, &mut std::io::Cursor::new(bytes.clone()))
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(item.source, "Pixel 8 (USB)");
+    assert!(lib.device_file_known("usb:pixel", "o1A", f.size).unwrap());
+    // The same bytes from another device are a duplicate, and remembered for that device too.
+    let g = devices::DeviceFile {
+        device: "usb:other",
+        key: "x",
+        ..f.clone()
+    };
+    assert!(matches!(
+        lib.import_from_device(&g, &mut std::io::Cursor::new(bytes))
+            .unwrap(),
+        Outcome::Duplicate { .. }
+    ));
+    assert!(lib.device_file_known("usb:other", "x", f.size).unwrap());
+}
+
+#[test]
+fn a_watched_inbox_takes_files_in_and_removes_them() {
+    let (dir, lib) = lib();
+    let inbox = dir.path().join("Inbox");
+    let p = write(
+        &inbox,
+        "IMG_7.jpg",
+        &jpeg_with_exif(51, "2024:02:03 04:05:06", "", ""),
+    );
+    assert!(matches!(
+        lib.import_watched("folder:inbox", &p, "IMG_7.jpg", "Bluetooth", true)
+            .unwrap(),
+        Outcome::Imported { .. }
+    ));
+    assert!(!p.exists());
+    assert_eq!(lib.stats().unwrap().photos, 1);
+}

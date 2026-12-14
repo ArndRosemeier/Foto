@@ -14,6 +14,7 @@
 //! against its hash, then renamed.
 
 pub mod db;
+pub mod devices;
 pub mod hash;
 pub mod meta;
 pub mod template;
@@ -181,6 +182,25 @@ impl Library {
             "INSERT INTO settings(key, value) VALUES('layout', ?1)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             [serde_json::to_string(layout)?],
+        )?;
+        Ok(())
+    }
+
+    /// A setting stored in the library (JSON), or `None`.
+    pub fn setting<T: serde::de::DeserializeOwned>(&self, key: &str) -> Result<Option<T>> {
+        let v: Option<String> = self
+            .conn()
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        Ok(v.and_then(|v| serde_json::from_str(&v).ok()))
+    }
+
+    pub fn set_setting<T: Serialize>(&self, key: &str, value: &T) -> Result<()> {
+        self.conn().execute(
+            "INSERT INTO settings(key, value) VALUES(?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, serde_json::to_string(value)?],
         )?;
         Ok(())
     }

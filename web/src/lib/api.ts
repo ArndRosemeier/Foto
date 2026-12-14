@@ -37,7 +37,26 @@ export type ServerEvent =
   | { type: 'failed'; name: string; error: string; device: string }
   | { type: 'task'; kind: string; done: number; total: number; label: string }
   | { type: 'task_done'; kind: string; summary: string }
-  | { type: 'library_changed' };
+  | { type: 'library_changed' }
+  | { type: 'devices'; devices: DeviceView[] };
+
+export interface DeviceView {
+  id: string;
+  name: string;
+  kind: 'phone' | 'drive';
+  state: 'scanning' | 'ready' | 'importing' | 'error';
+  total: number;
+  new: number;
+  done: number;
+  message: string | null;
+  auto: boolean;
+}
+
+export interface WatchFolder {
+  path: string;
+  label: string;
+  take: boolean;
+}
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
@@ -63,6 +82,13 @@ export const api = {
   importFolder: (path: string) => req<void>('POST', '/api/import-folder', { path }),
   switchLibrary: (path: string) => req<void>('POST', '/api/library', { path }),
   resetPairing: () => req<void>('POST', '/api/pairing/reset'),
+  devices: () => req<DeviceView[]>('GET', '/api/devices'),
+  scanDevice: (id: string) => req<void>('POST', '/api/devices/scan', { id }),
+  importDevice: (id: string) => req<void>('POST', '/api/devices/import', { id }),
+  autoDevice: (id: string, on: boolean) => req<void>('POST', '/api/devices/auto', { id, on }),
+  watchFolders: () => req<{ folders: WatchFolder[]; inbox: string; bluetooth_here: boolean }>('GET', '/api/watch-folders'),
+  setWatchFolders: (f: WatchFolder[]) => req<void>('PUT', '/api/watch-folders', f),
+  bluetoothReceive: () => req<void>('POST', '/api/bluetooth/receive'),
   reveal: (id: number) => req<void>('POST', `/api/reveal/${id}`),
   thumb: (id: number) => `/api/thumb/${id}`,
   file: (id: number) => `/api/file/${id}`,

@@ -7,6 +7,13 @@ want, and never holding the same photo twice.
 
 - **Phone import without an app.** The computer shows a QR code; the phone opens a web page served
   by the computer over the local network, you pick photos and videos, and they arrive.
+- **A USB cable.** Plug in an Android phone (unlocked, "File transfer"), an iPhone (unlocked,
+  "Trust", Apple Devices app installed) or a camera card. Foto notices it, counts what is new, and
+  imports with one click, or by itself each time that device is plugged in. Files it already had
+  from that device are not read again.
+- **Bluetooth (Android).** Foto opens Windows' receive window; the phone shares photos to the
+  computer, Windows saves them in Foto's inbox, and Foto takes them in. Any other folder (a
+  Downloads or sync folder) can be watched the same way.
 - **Transfers that do not break.** Files go in checksummed chunks. Wi-Fi drops, a closed page, a
   computer that restarts mid-way: the transfer goes on from the last good byte. A damaged chunk is
   refused and sent again, and the whole file is checked against the phone's hash before it counts.
@@ -35,6 +42,9 @@ The phone link carries a pairing secret; without it nobody on the network can se
 library itself (browsing, moving files) only answers on the computer it runs on. **Import → Make a
 new pairing code** cuts off old links.
 
+Over Wi-Fi the phone and computer must be able to reach each other: company networks and VPNs
+often block this; a phone hotspot, the USB cable or Bluetooth work there.
+
 Phone pages on plain `http://` cannot read the camera roll by themselves or keep running in the
 background: you choose the photos (select all is fine, already-imported ones are skipped).
 
@@ -43,6 +53,7 @@ background: you choose the photos (select all is fine, already-imported ones are
 | Part | What | Where |
 | --- | --- | --- |
 | `foto-core` | Catalog (SQLite), hashing, ingest, organizer, resumable uploads, thumbnails | `crates/foto-core` |
+| `foto-devices` | Plugged-in sources: phones through Windows Portable Devices, drives with a `DCIM` folder | `crates/foto-devices` |
 | `foto-server` | Local HTTP server: desktop API + event stream, phone API, embedded web UI; `foto` CLI | `crates/foto-server` |
 | Web UI | Svelte 5: desktop app (`index.html`) and phone page (`phone.html`) | `web/` |
 | Desktop app | Tauri 2 window around the server (WebView2 on Windows) | `app/` |

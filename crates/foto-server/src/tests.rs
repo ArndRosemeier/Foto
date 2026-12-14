@@ -166,3 +166,137 @@ async fn a_phone_upload_goes_through_check_chunks_resume_and_finish() {
     let (_, list) = call(&r, HERE, "GET", "/api/media", &[], vec![]).await;
     assert_eq!(list.as_array().unwrap().len(), 1);
 }
+
+/// A phone on a "cable" that holds fixed files.
+struct FakePhone {
+    files: Vec<(String, Vec<u8>)>,
+}
+
+impl foto_devices::Source for FakePhone {
+    fn prefix(&self) -> &'static str {
+        "fake:"
+    }
+    fn devices(&self) -> Vec<foto_devices::Device> {
+        vec![foto_devices::Device {
+            id: "fake:pixel".into(),
+            name: "Pixel 8".into(),
+            kind: foto_devices::DeviceKind::Phone,
+        }]
+    }
+    fn files(&self, _: &str) -> anyhow::Result<Vec<foto_devices::RemoteFile>> {
+        Ok(self
+            .files
+            .iter()
+            .map(|(n, b)| foto_devices::RemoteFile {
+                key: format!("id-{n}"),
+                name: n.clone(),
+                size: b.len() as u64,
+                modified: None,
+            })
+            .collect())
+    }
+    fn read_each(
+        &self,
+        _: &str,
+        files: &[foto_devices::RemoteFile],
+        each: &mut foto_devices::EachFile,
+    ) -> anyhow::Result<()> {
+        for f in files {
+            let bytes = &self.files.iter().find(|(n, _)| *n == f.name).unwrap().1;
+            each(f, Ok(&mut std::io::Cursor::new(bytes.clone())));
+        }
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_phone_on_a_cable_is_found_counted_and_imported_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = Config {
+        library: dir.path().join("lib"),
+        port: 0,
+        token: "secret".into(),
+    };
+    let a: Vec<u8> = (0..5000u32).map(|i| (i % 7) as u8).collect();
+    let b: Vec<u8> = (0..9000u32).map(|i| (i % 11) as u8).collect();
+    let phone = FakePhone {
+        files: vec![
+            ("PXL_1.jpg".into(), a.clone()),
+            ("VID_2.mp4".into(), b),
+            ("PXL_1 copy.jpg".into(), a),
+        ],
+    };
+    let st = AppState::with_sources(cfg, None, vec![Box::new(phone)]).unwrap();
+    let s = st.clone();
+    tokio::task::spawn_blocking(move || {
+        devices::poll_devices(&s);
+        devices::scan(&s, "fake:pixel");
+        assert_eq!(s.devices.lock()["fake:pixel"].new, 3);
+        devices::import(&s, "fake:pixel");
+        let d = s.devices.lock()["fake:pixel"].clone();
+        assert_eq!((d.state, d.total, d.new), ("ready", 3, 0));
+        // Two distinct photos stored; the copy was found to be a duplicate.
+        assert_eq!(
+            s.library().stats().unwrap().photos + s.library().stats().unwrap().videos,
+            2
+        );
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn the_bluetooth_inbox_takes_finished_files_in() {
+    let (dir, st, r) = app();
+    let inbox = dir.path().join("Inbox");
+    let body = serde_json::to_vec(&json!([{ "path": inbox, "label": "Bluetooth", "take": true }]))
+        .unwrap();
+    let (s, _) = call(
+        &r,
+        HERE,
+        "PUT",
+        "/api/watch-folders",
+        &[("content-type", "application/json")],
+        body,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    // A folder inside the library is refused (it would import itself).
+    let bad = serde_json::to_vec(
+        &json!([{ "path": dir.path().join("lib/x"), "label": "x", "take": false }]),
+    )
+    .unwrap();
+    assert_eq!(
+        call(
+            &r,
+            HERE,
+            "PUT",
+            "/api/watch-folders",
+            &[("content-type", "application/json")],
+            bad
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+
+    let file = inbox.join("IMG_20241214.jpg");
+    std::fs::write(&file, b"pretend jpeg bytes").unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    std::fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    let s = st.clone();
+    tokio::task::spawn_blocking(move || {
+        devices::poll_watch_folders(&s); // first sight: might still be arriving
+        assert!(file.exists());
+        devices::poll_watch_folders(&s); // unchanged since: taken in
+        assert!(!file.exists());
+        assert_eq!(s.library().stats().unwrap().photos, 1);
+    })
+    .await
+    .unwrap();
+}

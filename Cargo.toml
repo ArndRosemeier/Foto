@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/foto-core", "crates/foto-server"]
+members = ["crates/foto-core", "crates/foto-devices", "crates/foto-server"]
 # The desktop app needs a GUI toolkit to build: its own workspace (app/).
 exclude = ["app"]
 
