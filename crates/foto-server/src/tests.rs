@@ -183,7 +183,11 @@ impl foto_devices::Source for FakePhone {
             kind: foto_devices::DeviceKind::Phone,
         }]
     }
-    fn files(&self, _: &str) -> anyhow::Result<Vec<foto_devices::RemoteFile>> {
+    fn files(
+        &self,
+        _: &str,
+        _: &mut dyn FnMut(usize),
+    ) -> anyhow::Result<Vec<foto_devices::RemoteFile>> {
         Ok(self
             .files
             .iter()
@@ -296,6 +300,103 @@ async fn the_bluetooth_inbox_takes_finished_files_in() {
         devices::poll_watch_folders(&s); // unchanged since: taken in
         assert!(!file.exists());
         assert_eq!(s.library().stats().unwrap().photos, 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// A phone that shows nothing until it is "unlocked".
+struct LockedPhone {
+    unlocked: std::sync::atomic::AtomicBool,
+}
+
+impl foto_devices::Source for LockedPhone {
+    fn prefix(&self) -> &'static str {
+        "locked:"
+    }
+    fn devices(&self) -> Vec<foto_devices::Device> {
+        vec![foto_devices::Device {
+            id: "locked:iphone".into(),
+            name: "Apple iPhone".into(),
+            kind: foto_devices::DeviceKind::Phone,
+        }]
+    }
+    fn files(
+        &self,
+        _: &str,
+        _: &mut dyn FnMut(usize),
+    ) -> anyhow::Result<Vec<foto_devices::RemoteFile>> {
+        if !self.unlocked.load(std::sync::atomic::Ordering::SeqCst) {
+            anyhow::bail!("no photos visible yet");
+        }
+        Ok(vec![foto_devices::RemoteFile {
+            key: "k".into(),
+            name: "IMG_1.HEIC".into(),
+            size: 3,
+            modified: None,
+        }])
+    }
+    fn read_each(
+        &self,
+        _: &str,
+        _: &[foto_devices::RemoteFile],
+        _: &mut foto_devices::EachFile,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_phone_that_shows_nothing_is_looked_at_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = Config {
+        library: dir.path().join("lib"),
+        port: 0,
+        token: "t".into(),
+    };
+    let phone = std::sync::Arc::new(LockedPhone {
+        unlocked: false.into(),
+    });
+    struct Shared(std::sync::Arc<LockedPhone>);
+    impl foto_devices::Source for Shared {
+        fn prefix(&self) -> &'static str {
+            self.0.prefix()
+        }
+        fn devices(&self) -> Vec<foto_devices::Device> {
+            self.0.devices()
+        }
+        fn files(
+            &self,
+            d: &str,
+            f: &mut dyn FnMut(usize),
+        ) -> anyhow::Result<Vec<foto_devices::RemoteFile>> {
+            self.0.files(d, f)
+        }
+        fn read_each(
+            &self,
+            d: &str,
+            f: &[foto_devices::RemoteFile],
+            e: &mut foto_devices::EachFile,
+        ) -> anyhow::Result<()> {
+            self.0.read_each(d, f, e)
+        }
+    }
+    let st = AppState::with_sources(cfg, None, vec![Box::new(Shared(phone.clone()))]).unwrap();
+    tokio::task::spawn_blocking(move || {
+        devices::poll_devices(&st);
+        devices::scan(&st, "locked:iphone");
+        assert_eq!(st.devices.lock()["locked:iphone"].state, "error");
+        phone
+            .unlocked
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        // Not yet: it was just looked at.
+        devices::poll_devices(&st);
+        assert_eq!(st.devices.lock()["locked:iphone"].state, "error");
+        // Later polls look again.
+        st.last_scan.lock().clear();
+        devices::poll_devices(&st);
+        let d = st.devices.lock()["locked:iphone"].clone();
+        assert_eq!((d.state, d.new), ("ready", 1));
     })
     .await
     .unwrap();

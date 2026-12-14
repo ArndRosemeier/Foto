@@ -31,9 +31,10 @@
       <div class="info">
         <div class="name">{d.name}</div>
         {#if d.state === 'scanning'}
-          <div class="line">Looking for photos…</div>
+          <div class="line">Looking for photos…{d.done ? ` ${d.done.toLocaleString()} found` : ''}</div>
         {:else if d.state === 'error'}
           <div class="line bad">{d.message}</div>
+          <div class="hint">Foto looks again every few seconds. Still stuck? Unplug and plug in again with the phone unlocked.</div>
         {:else if d.state === 'importing'}
           <div class="line">Copying {d.done} of {d.new}</div>
           <div class="bar"><div style="transform: scaleX({d.new ? d.done / d.new : 0})"></div></div>
@@ -48,10 +49,11 @@
         </label>
       </div>
       <div class="actions">
-        {#if d.state === 'error'}
-          <button class="btn" onclick={() => run(() => api.scanDevice(d.id))}>Try again</button>
-        {:else if d.state === 'ready' && d.new > 0}
+        {#if d.state === 'ready' && d.new > 0}
           <button class="btn primary" onclick={() => run(() => api.importDevice(d.id))}>Import {d.new.toLocaleString()}</button>
+        {/if}
+        {#if d.state === 'ready' || d.state === 'error'}
+          <button class="btn" onclick={() => run(() => api.scanDevice(d.id))} title="Look at the device again">Scan again</button>
         {/if}
       </div>
     </div>
@@ -156,6 +158,15 @@
     background: var(--grad);
     transform-origin: left;
     transition: transform 0.4s var(--ease);
+  }
+  .hint {
+    color: var(--faint);
+    font-size: 0.78rem;
+    margin-top: 4px;
+  }
+  .actions {
+    display: flex;
+    gap: 8px;
   }
   .auto {
     display: flex;

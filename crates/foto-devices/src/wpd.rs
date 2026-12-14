@@ -239,40 +239,53 @@ impl Source for Wpd {
             .collect()
     }
 
-    fn files(&self, device: &str) -> Result<Vec<RemoteFile>> {
+    fn files(&self, device: &str, found: &mut dyn FnMut(usize)) -> Result<Vec<RemoteFile>> {
         com();
         let id = device.strip_prefix("wpd:").context("not a WPD device")?;
         let dev = open(id)?;
         let content = unsafe { dev.Content()? };
         let props = unsafe { content.Properties()? };
         let keys = keys()?;
-        // DEVICE -> storages (functional objects) -> top folders; only photo folders go deeper.
+        // DEVICE -> storages ("Internal Storage") -> top folders. Photo folders
+        // (DCIM, Pictures, Movies) are read first; a phone without any is read whole.
         let storages = children(&content, "DEVICE")?;
         if storages.is_empty() {
-            bail!("the phone shows no storage yet: unlock it and choose \"File transfer\" (Android) or tap \"Trust\" (iPhone)");
+            bail!("the phone shows no storage yet: unlock it, tap \"Trust\" (iPhone) or choose \"File transfer\" (Android)");
         }
-        let mut out = Vec::new();
-        let mut stack: Vec<(String, bool)> = Vec::new();
-        for s in storages {
-            for top in children(&content, &s).unwrap_or_default() {
-                if let Ok(i) = info(&props, &keys, &top) {
-                    if is_folder(&i.content_type) && is_photo_folder(&i.name) {
-                        stack.push((top, true));
-                    }
+        let mut seen_names = Vec::new();
+        let mut photo_tops = Vec::new();
+        let mut other_tops = Vec::new();
+        for s in &storages {
+            for top in children(&content, s).unwrap_or_default() {
+                let Ok(i) = info(&props, &keys, &top) else {
+                    continue;
+                };
+                seen_names.push(i.name.clone());
+                if is_media(&i.name) {
+                    continue;
+                }
+                if is_photo_folder(&i.name) {
+                    photo_tops.push((top, 0usize));
+                } else if !i.name.starts_with('.') {
+                    other_tops.push((top, 0usize));
                 }
             }
         }
-        while let Some((folder, _)) = stack.pop() {
+        let mut stack = if photo_tops.is_empty() {
+            other_tops
+        } else {
+            photo_tops
+        };
+        let mut out = Vec::new();
+        while let Some((folder, depth)) = stack.pop() {
             for child in children(&content, &folder).unwrap_or_default() {
                 let Ok(i) = info(&props, &keys, &child) else {
                     continue;
                 };
-                if is_folder(&i.content_type) {
-                    // Skip Android's hidden folders (.thumbnails, .trashed-...).
-                    if !i.name.starts_with('.') {
-                        stack.push((child, true));
+                if is_media(&i.name) && !is_folder(&i.content_type) {
+                    if i.size == 0 {
+                        continue;
                     }
-                } else if is_media(&i.name) && i.size > 0 {
                     let key = if i.unique.is_empty() {
                         child.clone()
                     } else {
@@ -284,11 +297,28 @@ impl Source for Wpd {
                         size: i.size,
                         modified: i.modified,
                     });
+                    found(out.len());
+                } else if depth < 8
+                    && !i.name.starts_with('.')
+                    && (is_folder(&i.content_type) || !i.name.contains('.'))
+                {
+                    // A folder (or something without a file extension that may hold files).
+                    stack.push((child, depth + 1));
                 }
             }
         }
         unsafe {
             let _ = dev.Close();
+        }
+        if out.is_empty() {
+            let shown = if seen_names.is_empty() {
+                "nothing".to_string()
+            } else {
+                seen_names.join(", ")
+            };
+            bail!(
+                "no photos visible yet (the phone shows: {shown}). Unlock it and tap \"Trust\" (iPhone) or choose \"File transfer\" (Android); Foto keeps looking"
+            );
         }
         out.sort_by(|a, b| a.modified.cmp(&b.modified).then(a.name.cmp(&b.name)));
         Ok(out)

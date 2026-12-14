@@ -105,6 +105,8 @@ pub struct AppState {
     sources: devices::Sources,
     devices: Mutex<std::collections::BTreeMap<String, devices::DeviceView>>,
     watch_seen: Mutex<devices::Seen>,
+    /// When each device was last listed, to retry ones that showed nothing.
+    last_scan: Mutex<std::collections::HashMap<String, std::time::Instant>>,
 }
 
 type Shared = Arc<AppState>;
@@ -131,6 +133,7 @@ impl AppState {
             sources: Arc::new(sources),
             devices: Default::default(),
             watch_seen: Default::default(),
+            last_scan: Default::default(),
         }))
     }
 

@@ -182,6 +182,25 @@ pub fn poll_devices(st: &Shared) {
     if changed {
         publish(st);
     }
+    // A device that showed nothing (locked phone, Trust not yet tapped) is looked at again.
+    let retry: Vec<String> = {
+        let devs = st.devices.lock();
+        let last = st.last_scan.lock();
+        devs.values()
+            .filter(|d| d.state == "error" || (d.state == "ready" && d.total == 0))
+            .filter(|d| {
+                last.get(&d.id)
+                    .map(|t| t.elapsed() > Duration::from_secs(8))
+                    .unwrap_or(true)
+            })
+            .map(|d| d.id.clone())
+            .collect()
+    };
+    for id in retry {
+        if !appeared.contains(&id) {
+            scan(st, &id);
+        }
+    }
     for id in appeared {
         let s = st.clone();
         std::thread::spawn(move || {
@@ -206,7 +225,11 @@ fn source_for(st: &Shared, id: &str) -> Option<usize> {
 /// The files on a device the library has not had from it.
 fn new_files(st: &Shared, id: &str) -> Result<(usize, Vec<RemoteFile>)> {
     let src = source_for(st, id).ok_or_else(|| anyhow::anyhow!("unknown device"))?;
-    let files = st.sources[src].files(id)?;
+    let files = st.sources[src].files(id, &mut |n| {
+        if n % 25 == 0 {
+            update(st, id, |d| d.done = n as u64);
+        }
+    })?;
     let total = files.len();
     let lib = st.library();
     let source = &st.sources[src];
@@ -228,13 +251,18 @@ fn new_files(st: &Shared, id: &str) -> Result<(usize, Vec<RemoteFile>)> {
 }
 
 pub fn scan(st: &Shared, id: &str) {
+    st.last_scan
+        .lock()
+        .insert(id.to_string(), std::time::Instant::now());
     update(st, id, |d| {
         d.state = "scanning";
+        d.done = 0;
         d.message = None;
     });
     match new_files(st, id) {
         Ok((total, fresh)) => update(st, id, |d| {
             d.state = "ready";
+            d.done = 0;
             d.total = total as u64;
             d.new = fresh.len() as u64;
         }),

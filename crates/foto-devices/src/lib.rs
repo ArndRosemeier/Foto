@@ -51,8 +51,8 @@ pub trait Source: Send + Sync {
     fn prefix(&self) -> &'static str;
     /// Devices connected now. One that cannot be read is left out.
     fn devices(&self) -> Vec<Device>;
-    /// The photos and videos on a device.
-    fn files(&self, device: &str) -> Result<Vec<RemoteFile>>;
+    /// The photos and videos on a device. `found` hears the running count.
+    fn files(&self, device: &str, found: &mut dyn FnMut(usize)) -> Result<Vec<RemoteFile>>;
     /// Where the file is on this computer's file system, when it is (a mounted
     /// card): lets the library recognise known photos without copying them.
     fn local_path(&self, _device: &str, _file: &RemoteFile) -> Option<std::path::PathBuf> {

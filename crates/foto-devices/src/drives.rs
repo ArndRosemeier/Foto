@@ -101,7 +101,7 @@ impl Source for Drives {
             .collect()
     }
 
-    fn files(&self, device: &str) -> Result<Vec<RemoteFile>> {
+    fn files(&self, device: &str, found: &mut dyn FnMut(usize)) -> Result<Vec<RemoteFile>> {
         let root = PathBuf::from(device.strip_prefix("drive:").context("not a drive")?);
         let dcim = dcim(&root).context("the drive has no DCIM folder any more")?;
         let mut out = Vec::new();
@@ -126,6 +126,7 @@ impl Source for Drives {
                             .ok()
                             .map(|m| DateTime::<Local>::from(m).naive_local()),
                     });
+                    found(out.len());
                 }
             }
         }
@@ -165,7 +166,7 @@ mod tests {
         let devs = d.devices();
         assert_eq!(devs.len(), 1);
         assert_eq!(devs[0].name, "CANON_SD");
-        let files = d.files(&devs[0].id).unwrap();
+        let files = d.files(&devs[0].id, &mut |_| {}).unwrap();
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].key, "DCIM/100CANON/IMG_0001.CR3");
         let mut got = Vec::new();
