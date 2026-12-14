@@ -74,8 +74,8 @@ fn dcim(drive: &Path) -> Option<PathBuf> {
         .map(|e| e.path())
 }
 
-fn drive_name(p: &Path) -> String {
-    if cfg!(windows) {
+fn drive_name(p: &Path, is_drive_root: bool) -> String {
+    if is_drive_root {
         format!("Drive {}", p.display().to_string().trim_end_matches('\\'))
     } else {
         p.file_name()
@@ -95,7 +95,7 @@ impl Source for Drives {
             .filter(|d| dcim(d).is_some())
             .map(|d| Device {
                 id: format!("drive:{}", d.display()),
-                name: drive_name(&d),
+                name: drive_name(&d, self.roots_are_drives),
                 kind: DeviceKind::Drive,
             })
             .collect()
