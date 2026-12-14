@@ -448,7 +448,8 @@ async fn api_file(
     let (lib, item) = item_or_404(&st, id).await?;
     let path = lib.abs_path(&item);
     // ServeFile answers Range requests, so videos can seek.
-    let mut res = tower::ServiceExt::oneshot(
+    // ServeFile never fails (its error type is Infallible).
+    let Ok(mut res) = tower::ServiceExt::oneshot(
         tower_http::services::ServeFile::new_with_mime(
             path,
             &foto_core::meta::mime_of(&item.original_name)
@@ -457,8 +458,7 @@ async fn api_file(
         ),
         req,
     )
-    .await
-    .map_err(|e| ApiError::from(anyhow::Error::from(e)))?;
+    .await;
     res.headers_mut().insert(
         header::CACHE_CONTROL,
         "private, max-age=3600".parse().unwrap(),
