@@ -6,7 +6,7 @@ use chrono::{DateTime, Local};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::{is_media, Device, DeviceKind, EachFile, RemoteFile, Source};
+use crate::{is_media, Device, DeviceKind, EachFile, Listing, RemoteFile, Source};
 
 pub struct Drives {
     /// Folders whose children are mount points (`/media/<user>`, `/Volumes`),
@@ -101,17 +101,19 @@ impl Source for Drives {
             .collect()
     }
 
-    fn files(&self, device: &str, found: &mut dyn FnMut(usize)) -> Result<Vec<RemoteFile>> {
+    fn files(&self, device: &str, progress: &mut dyn FnMut(Listing)) -> Result<Vec<RemoteFile>> {
         let root = PathBuf::from(device.strip_prefix("drive:").context("not a drive")?);
         let dcim = dcim(&root).context("the drive has no DCIM folder any more")?;
         let mut out = Vec::new();
         let mut stack = vec![dcim];
+        let (mut done, mut known) = (0usize, 1usize);
         while let Some(dir) = stack.pop() {
             for e in fs::read_dir(&dir)?.flatten() {
                 let p = e.path();
                 let Ok(meta) = e.metadata() else { continue };
                 if meta.is_dir() {
                     stack.push(p);
+                    known += 1;
                 } else if is_media(&e.file_name().to_string_lossy()) {
                     out.push(RemoteFile {
                         key: p
@@ -126,9 +128,14 @@ impl Source for Drives {
                             .ok()
                             .map(|m| DateTime::<Local>::from(m).naive_local()),
                     });
-                    found(out.len());
                 }
             }
+            done += 1;
+            progress(Listing {
+                files: out.len(),
+                folders_done: done,
+                folders_known: known,
+            });
         }
         out.sort_by(|a, b| a.key.cmp(&b.key));
         Ok(out)
@@ -166,7 +173,16 @@ mod tests {
         let devs = d.devices();
         assert_eq!(devs.len(), 1);
         assert_eq!(devs[0].name, "CANON_SD");
-        let files = d.files(&devs[0].id, &mut |_| {}).unwrap();
+        let mut last = Listing::default();
+        let files = d.files(&devs[0].id, &mut |l| last = l).unwrap();
+        assert_eq!(
+            last,
+            Listing {
+                files: 1,
+                folders_done: 2,
+                folders_known: 2
+            }
+        );
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].key, "DCIM/100CANON/IMG_0001.CR3");
         let mut got = Vec::new();

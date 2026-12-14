@@ -48,6 +48,8 @@ export interface DeviceView {
   total: number;
   new: number;
   done: number;
+  folders_done: number;
+  folders_known: number;
   message: string | null;
   auto: boolean;
 }

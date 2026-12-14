@@ -23,7 +23,7 @@ use windows::Win32::System::Com::{
     COINIT_MULTITHREADED, STGM_READ,
 };
 
-use crate::{is_media, is_photo_folder, Device, DeviceKind, EachFile, RemoteFile, Source};
+use crate::{is_media, is_photo_folder, Device, DeviceKind, EachFile, Listing, RemoteFile, Source};
 
 pub struct Wpd;
 
@@ -239,7 +239,7 @@ impl Source for Wpd {
             .collect()
     }
 
-    fn files(&self, device: &str, found: &mut dyn FnMut(usize)) -> Result<Vec<RemoteFile>> {
+    fn files(&self, device: &str, progress: &mut dyn FnMut(Listing)) -> Result<Vec<RemoteFile>> {
         com();
         let id = device.strip_prefix("wpd:").context("not a WPD device")?;
         let dev = open(id)?;
@@ -277,6 +277,7 @@ impl Source for Wpd {
             photo_tops
         };
         let mut out = Vec::new();
+        let (mut done, mut known) = (0usize, stack.len());
         while let Some((folder, depth)) = stack.pop() {
             for child in children(&content, &folder).unwrap_or_default() {
                 let Ok(i) = info(&props, &keys, &child) else {
@@ -297,15 +298,28 @@ impl Source for Wpd {
                         size: i.size,
                         modified: i.modified,
                     });
-                    found(out.len());
+                    if out.len() % 50 == 0 {
+                        progress(Listing {
+                            files: out.len(),
+                            folders_done: done,
+                            folders_known: known,
+                        });
+                    }
                 } else if depth < 8
                     && !i.name.starts_with('.')
                     && (is_folder(&i.content_type) || !i.name.contains('.'))
                 {
                     // A folder (or something without a file extension that may hold files).
                     stack.push((child, depth + 1));
+                    known += 1;
                 }
             }
+            done += 1;
+            progress(Listing {
+                files: out.len(),
+                folders_done: done,
+                folders_known: known,
+            });
         }
         unsafe {
             let _ = dev.Close();

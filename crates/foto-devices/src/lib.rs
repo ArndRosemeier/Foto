@@ -46,13 +46,21 @@ pub struct RemoteFile {
 /// Called for each file with a reader on its bytes, or why it could not be opened.
 pub type EachFile<'a> = dyn FnMut(&RemoteFile, Result<&mut dyn Read>) + 'a;
 
+/// How far listing a device has got. The folder count grows as folders are found.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Listing {
+    pub files: usize,
+    pub folders_done: usize,
+    pub folders_known: usize,
+}
+
 pub trait Source: Send + Sync {
     /// The start of every device id this source hands out ("wpd:", "drive:").
     fn prefix(&self) -> &'static str;
     /// Devices connected now. One that cannot be read is left out.
     fn devices(&self) -> Vec<Device>;
-    /// The photos and videos on a device. `found` hears the running count.
-    fn files(&self, device: &str, found: &mut dyn FnMut(usize)) -> Result<Vec<RemoteFile>>;
+    /// The photos and videos on a device. `progress` hears how far the listing is.
+    fn files(&self, device: &str, progress: &mut dyn FnMut(Listing)) -> Result<Vec<RemoteFile>>;
     /// Where the file is on this computer's file system, when it is (a mounted
     /// card): lets the library recognise known photos without copying them.
     fn local_path(&self, _device: &str, _file: &RemoteFile) -> Option<std::path::PathBuf> {

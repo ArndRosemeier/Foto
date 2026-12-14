@@ -30,6 +30,9 @@ pub struct DeviceView {
     /// Of those, ones this library has not had from it.
     pub new: u64,
     pub done: u64,
+    /// While listing: folders read, and folders found so far.
+    pub folders_done: u64,
+    pub folders_known: u64,
     pub message: Option<String>,
     /// Import new files as soon as it is plugged in.
     pub auto: bool,
@@ -169,6 +172,8 @@ pub fn poll_devices(st: &Shared) {
                         total: 0,
                         new: 0,
                         done: 0,
+                        folders_done: 0,
+                        folders_known: 0,
                         message: None,
                         auto: auto.contains(id),
                     },
@@ -225,9 +230,16 @@ fn source_for(st: &Shared, id: &str) -> Option<usize> {
 /// The files on a device the library has not had from it.
 fn new_files(st: &Shared, id: &str) -> Result<(usize, Vec<RemoteFile>)> {
     let src = source_for(st, id).ok_or_else(|| anyhow::anyhow!("unknown device"))?;
-    let files = st.sources[src].files(id, &mut |n| {
-        if n % 25 == 0 {
-            update(st, id, |d| d.done = n as u64);
+    let mut last = std::time::Instant::now();
+    let files = st.sources[src].files(id, &mut |l| {
+        // At most a few updates a second: a big phone lists tens of thousands.
+        if last.elapsed() > Duration::from_millis(300) {
+            last = std::time::Instant::now();
+            update(st, id, |d| {
+                d.done = l.files as u64;
+                d.folders_done = l.folders_done as u64;
+                d.folders_known = l.folders_known as u64;
+            });
         }
     })?;
     let total = files.len();

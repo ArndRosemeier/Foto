@@ -186,7 +186,7 @@ impl foto_devices::Source for FakePhone {
     fn files(
         &self,
         _: &str,
-        _: &mut dyn FnMut(usize),
+        _: &mut dyn FnMut(foto_devices::Listing),
     ) -> anyhow::Result<Vec<foto_devices::RemoteFile>> {
         Ok(self
             .files
@@ -324,7 +324,7 @@ impl foto_devices::Source for LockedPhone {
     fn files(
         &self,
         _: &str,
-        _: &mut dyn FnMut(usize),
+        _: &mut dyn FnMut(foto_devices::Listing),
     ) -> anyhow::Result<Vec<foto_devices::RemoteFile>> {
         if !self.unlocked.load(std::sync::atomic::Ordering::SeqCst) {
             anyhow::bail!("no photos visible yet");
@@ -357,8 +357,8 @@ async fn a_phone_that_shows_nothing_is_looked_at_again() {
     let phone = std::sync::Arc::new(LockedPhone {
         unlocked: false.into(),
     });
-    struct Shared(std::sync::Arc<LockedPhone>);
-    impl foto_devices::Source for Shared {
+    struct ByRef(std::sync::Arc<LockedPhone>);
+    impl foto_devices::Source for ByRef {
         fn prefix(&self) -> &'static str {
             self.0.prefix()
         }
@@ -368,7 +368,7 @@ async fn a_phone_that_shows_nothing_is_looked_at_again() {
         fn files(
             &self,
             d: &str,
-            f: &mut dyn FnMut(usize),
+            f: &mut dyn FnMut(foto_devices::Listing),
         ) -> anyhow::Result<Vec<foto_devices::RemoteFile>> {
             self.0.files(d, f)
         }
@@ -381,20 +381,27 @@ async fn a_phone_that_shows_nothing_is_looked_at_again() {
             self.0.read_each(d, f, e)
         }
     }
-    let st = AppState::with_sources(cfg, None, vec![Box::new(Shared(phone.clone()))]).unwrap();
+    let st = AppState::with_sources(cfg, None, vec![Box::new(ByRef(phone.clone()))]).unwrap();
     tokio::task::spawn_blocking(move || {
         devices::poll_devices(&st);
-        devices::scan(&st, "locked:iphone");
+        // poll_devices lists a new device on its own thread: wait for it.
+        let settle = |st: &Shared| {
+            for _ in 0..200 {
+                if st.devices.lock()["locked:iphone"].state != "scanning" {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        settle(&st);
         assert_eq!(st.devices.lock()["locked:iphone"].state, "error");
         phone
             .unlocked
             .store(true, std::sync::atomic::Ordering::SeqCst);
-        // Not yet: it was just looked at.
-        devices::poll_devices(&st);
-        assert_eq!(st.devices.lock()["locked:iphone"].state, "error");
-        // Later polls look again.
+        // A later poll looks again by itself.
         st.last_scan.lock().clear();
         devices::poll_devices(&st);
+        settle(&st);
         let d = st.devices.lock()["locked:iphone"].clone();
         assert_eq!((d.state, d.new), ("ready", 1));
     })

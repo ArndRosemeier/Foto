@@ -31,7 +31,12 @@
       <div class="info">
         <div class="name">{d.name}</div>
         {#if d.state === 'scanning'}
-          <div class="line">Looking for photos…{d.done ? ` ${d.done.toLocaleString()} found` : ''}</div>
+          <div class="line">
+            Looking for photos…{d.done ? ` ${d.done.toLocaleString()} found` : ''}{d.folders_known > 1 ? ` · folder ${Math.min(d.folders_done + 1, d.folders_known)} of ${d.folders_known}` : ''}
+          </div>
+          {#if d.folders_known > 1}
+            <div class="bar"><div style="transform: scaleX({d.folders_done / d.folders_known})"></div></div>
+          {/if}
         {:else if d.state === 'error'}
           <div class="line bad">{d.message}</div>
           <div class="hint">Foto looks again every few seconds. Still stuck? Unplug and plug in again with the phone unlocked.</div>
