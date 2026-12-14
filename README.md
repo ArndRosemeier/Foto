@@ -3,6 +3,10 @@
 A photo and video library for your computer, filled from your phone over Wi-Fi, laid out the way you
 want, and never holding the same photo twice.
 
+**[Website](https://arndrosemeier.github.io/Foto/)** ·
+**[Download for Windows](https://github.com/ArndRosemeier/Foto/releases/latest/download/Foto-Setup.exe)**
+(Windows 10 and 11, installs without administrator rights)
+
 ![Library](docs/screenshots/library.png)
 
 - **Phone import without an app.** The computer shows a QR code; the phone opens a web page served
@@ -32,7 +36,9 @@ want, and never holding the same photo twice.
 
 ## Using it
 
-1. Start Foto (Windows: the installer or `Foto.exe` from the CI build, see below). The library
+1. Install Foto with `Foto-Setup.exe` from the [latest release](https://github.com/ArndRosemeier/Foto/releases/latest)
+   (or run `Foto.exe` from there without installing). Windows may warn that it protected your PC:
+   **More info → Run anyway** (the installer is not code-signed). The library
    starts in `Pictures\Foto`; change it under **Organize**.
 2. **Import** shows a QR code. Scan it with the phone (same Wi-Fi), open the link, choose photos.
    Windows asks once whether Foto may use the network: allow it on private networks.
@@ -92,3 +98,13 @@ cd app && npx @tauri-apps/cli@2 build         # the desktop app and installers
 CI (`.github/workflows/ci.yml`) runs the tests on Linux, including the phone uploader against the
 real server through a network that drops requests, loses answers, damages a chunk and restarts
 the server mid-file, and builds the Windows installer (artifact **Foto-Windows-installer**).
+
+## Releasing and the website
+
+- Raise `version` in `app/tauri.conf.json` (and `app/Cargo.toml`), push to `main`, then push a tag
+  `v<version>`. The `release` workflow builds the installers and publishes a GitHub release with
+  `Foto-Setup.exe`, `Foto-Setup.msi` and `Foto.exe`. The website's buttons always point at the
+  newest release.
+- The website is `site/` (plain HTML, CSS and a little JS; the screenshots come from
+  `docs/screenshots/`). The `site` workflow publishes it to GitHub Pages on every push to `main`
+  that changes it.

@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foto: your photos, from your phone, never twice</title>
+<meta name="description" content="Foto is a free photo and video library for Windows. Import from your phone over Wi-Fi, a USB cable or Bluetooth, lay out folders your way, and never store the same photo twice.">
+<meta property="og:title" content="Foto">
+<meta property="og:description" content="A photo and video library for Windows, filled from your phone over Wi-Fi. No app, no cloud, no duplicates.">
+<meta property="og:image" content="screenshots/library.png">
+<meta name="theme-color" content="#0b0d12">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="aurora" aria-hidden="true"><span></span><span></span><span></span></div>
+
+<header class="nav">
+  <a class="brand" href="#top"><img src="icon.svg" alt="" width="30" height="30">Foto</a>
+  <nav>
+    <a href="#features">Features</a>
+    <a href="#how">How it works</a>
+    <a href="#install">Install</a>
+    <a href="#faq">FAQ</a>
+    <a class="btn btn-small" href="#download">Download</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="hero-text reveal">
+      <p class="eyebrow">Free for Windows 10 and 11</p>
+      <h1>Your photos, from your phone.<br><span class="grad">Never twice.</span></h1>
+      <p class="lead">Foto is a photo and video library that lives on your computer. Scan a QR code and your
+        phone sends its pictures over Wi-Fi. No app to install, no cloud account, no duplicates, and
+        folders laid out exactly the way you like.</p>
+      <div class="cta" id="download">
+        <a class="btn btn-primary" href="https://github.com/ArndRosemeier/Foto/releases/latest/download/Foto-Setup.exe" data-download>
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Download for Windows
+        </a>
+        <a class="btn btn-ghost" href="https://github.com/ArndRosemeier/Foto">Source on GitHub</a>
+      </div>
+      <p class="release" data-release>Installer for Windows 10 and 11, 64-bit.</p>
+    </div>
+    <div class="hero-shot reveal">
+      <div class="window">
+        <div class="window-bar"><i></i><i></i><i></i><span>Foto</span></div>
+        <img src="screenshots/library.png" alt="The Foto library: photos grouped by month" width="1440" height="900">
+      </div>
+      <div class="phone">
+        <img src="screenshots/phone-done.png" alt="The phone page after sending photos" width="390" height="664">
+      </div>
+    </div>
+  </section>
+
+  <section class="ways" id="features">
+    <h2 class="reveal">Three ways in. <span class="muted">Pick whichever is at hand.</span></h2>
+    <div class="cards">
+      <article class="card reveal">
+        <div class="icon"><svg viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0" /><circle cx="12" cy="19.5" r="1.3" class="fill"/></svg></div>
+        <h3>Wi-Fi, by QR code</h3>
+        <p>The computer shows a QR code. Point the phone's camera at it, open the link, choose photos and
+          videos. They arrive. Works on iPhone and Android, nothing to install.</p>
+      </article>
+      <article class="card reveal">
+        <div class="icon"><svg viewBox="0 0 24 24"><path d="M12 2v14M8 6h8v5H8zM12 16v2a3 3 0 0 0 3 3h3"/></svg></div>
+        <h3>USB cable</h3>
+        <p>Plug in an Android phone, an iPhone or a camera card. Foto notices it, counts what is new and
+          imports with one click, or by itself every time that device comes back.</p>
+      </article>
+      <article class="card reveal">
+        <div class="icon"><svg viewBox="0 0 24 24"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg></div>
+        <h3>Bluetooth</h3>
+        <p>Share photos from an Android phone to the computer. Windows saves them in Foto's inbox and
+          Foto takes them in. Any other folder, like Downloads, can be watched the same way.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="split">
+    <div class="split-text reveal">
+      <p class="eyebrow">No duplicates, ever</p>
+      <h2>Every photo is stored once.</h2>
+      <p>Foto knows each file by a fingerprint of its bytes, not by its name. Renamed copies, the same
+        picture from two phones, a camera card imported twice: one copy in your library. The phone even
+        asks first, so photos you already have are not sent again.</p>
+    </div>
+    <div class="dedupe reveal" aria-hidden="true">
+      <div class="tile t1"></div><div class="tile t2"></div><div class="tile t3"></div>
+      <div class="tile t1 dup"></div><div class="tile t4"></div><div class="tile t2 dup"></div>
+      <div class="badge">2 duplicates skipped</div>
+    </div>
+  </section>
+
+  <section class="split reverse">
+    <div class="split-text reveal">
+      <p class="eyebrow">Your folder layout</p>
+      <h2>Folders the way you think.</h2>
+      <p>Describe the layout once, Foto fills it from each photo's date. Change your mind later and Foto
+        moves every file for you, carefully: a power cut half-way is simply finished on the next start.</p>
+    </div>
+    <div class="layout reveal" aria-hidden="true">
+      <div class="template"><span class="k">{year}</span>/<span class="k">{year}</span>-<span class="k">{month}</span> <span class="k">{month_name}</span>/<span class="k">{name}</span></div>
+      <div class="tree">
+        <div class="row d0"><b>📁</b> 2024</div>
+        <div class="row d1"><b>📁</b> 2024-10 October</div>
+        <div class="row d2">IMG_4120.jpg</div>
+        <div class="row d2">IMG_4121.heic</div>
+        <div class="row d1"><b>📁</b> 2024-11 November</div>
+        <div class="row d2">VID_0007.mp4</div>
+        <div class="row d2">Beach.jpg</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="split">
+    <div class="split-text reveal">
+      <p class="eyebrow">Transfers that don't break</p>
+      <h2>Wi-Fi drops. Foto carries on.</h2>
+      <p>Files travel in small checked pieces. If the Wi-Fi drops, the page closes or the computer
+        restarts, the transfer resumes from the last good byte. A damaged piece is sent again, and every
+        file is checked against the phone's own fingerprint before it counts.</p>
+    </div>
+    <div class="transfer reveal" aria-hidden="true">
+      <div class="file"><span>IMG_5012.jpg</span><div class="bar"><i style="--w:100%"></i></div><em class="ok">done</em></div>
+      <div class="file"><span>VID_0031.mp4</span><div class="bar"><i class="resume"></i></div><em>resuming</em></div>
+      <div class="file"><span>IMG_5013.jpg</span><div class="bar"><i style="--w:0%"></i></div><em>waiting</em></div>
+      <div class="file"><span>IMG_4120.jpg</span><div class="bar"><i style="--w:0%"></i></div><em class="skip">already there</em></div>
+    </div>
+  </section>
+
+  <section class="more">
+    <div class="cards three">
+      <article class="card reveal">
+        <h3>And back to the phone</h3>
+        <p>Choose years or months for each phone and Foto adds what that phone has not got. It only ever
+          adds, never removes.</p>
+      </article>
+      <article class="card reveal">
+        <h3>Safe writes</h3>
+        <p>A file appears in your library only complete and verified: written under a temporary name,
+          read back, checked, then renamed.</p>
+      </article>
+      <article class="card reveal">
+        <h3>Private by design</h3>
+        <p>Your photos stay on your computer. The phone link carries a pairing secret; nobody else on the
+          network can send files or browse your library.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="gallery" id="how">
+    <h2 class="reveal">How it looks</h2>
+    <div class="tabs reveal" role="tablist">
+      <button role="tab" aria-selected="true" data-shot="library">Library</button>
+      <button role="tab" aria-selected="false" data-shot="import">Import</button>
+      <button role="tab" aria-selected="false" data-shot="organize">Organize</button>
+      <button role="tab" aria-selected="false" data-shot="lightbox">Viewer</button>
+    </div>
+    <div class="window big reveal">
+      <div class="window-bar"><i></i><i></i><i></i><span>Foto</span></div>
+      <img id="shot" src="screenshots/library.png" alt="Foto screenshot" width="1440" height="900">
+    </div>
+  </section>
+
+  <section class="install" id="install">
+    <h2 class="reveal">Up and running in a minute</h2>
+    <ol class="steps">
+      <li class="reveal"><span>1</span><h3>Download and run</h3>
+        <p><a href="https://github.com/ArndRosemeier/Foto/releases/latest/download/Foto-Setup.exe" data-download>Foto-Setup.exe</a>
+          installs for your Windows user, no administrator needed. Windows may say it
+          <em>protected your PC</em> because the installer is new: choose <b>More info</b>, then <b>Run anyway</b>.</p></li>
+      <li class="reveal"><span>2</span><h3>Allow the network</h3>
+        <p>On first start Windows asks whether Foto may use the network. Allow it on <b>private networks</b>, so
+          your phone can reach it at home.</p></li>
+      <li class="reveal"><span>3</span><h3>Scan and send</h3>
+        <p>Open <b>Import</b>, scan the QR code with your phone (same Wi-Fi), choose photos. Keep the
+          phone's screen on while it sends. Your library starts in <code>Pictures\Foto</code>.</p></li>
+    </ol>
+  </section>
+
+  <section class="faq" id="faq">
+    <h2 class="reveal">Questions</h2>
+    <details class="reveal"><summary>Does it cost anything?</summary>
+      <p>No. Foto is free, and its source code is public on GitHub.</p></details>
+    <details class="reveal"><summary>Do I need an app on my phone?</summary>
+      <p>No. The phone opens a web page that your computer serves on your own network. The cable and
+        Bluetooth work without anything on the phone too.</p></details>
+    <details class="reveal"><summary>Do my photos go to the internet?</summary>
+      <p>No. Photos go straight from the phone to your computer over your local network or cable. There is
+        no account and no cloud.</p></details>
+    <details class="reveal"><summary>The phone can't reach the computer.</summary>
+      <p>Phone and computer must be on the same Wi-Fi and allowed to talk to each other. Company networks,
+        guest networks and VPNs often block that. Use the USB cable or Bluetooth there, or try at home.</p></details>
+    <details class="reveal"><summary>Why does Windows warn about the installer?</summary>
+      <p>Windows SmartScreen warns about programs it has not seen often yet. Choose <b>More info</b>, then
+        <b>Run anyway</b>. The installer is built from the public source code by GitHub.</p></details>
+    <details class="reveal"><summary>Which files does it handle?</summary>
+      <p>Photos and videos: JPEG, PNG, HEIC, RAW files, MP4, MOV and more. Dates come from the photo's
+        EXIF data or the video's creation time.</p></details>
+    <details class="reveal"><summary>How do I uninstall it?</summary>
+      <p>Windows Settings → Apps → Foto → Uninstall. Your photos stay where they are.</p></details>
+    <details class="reveal"><summary>Is there a version without installing?</summary>
+      <p>Yes: <a href="https://github.com/ArndRosemeier/Foto/releases/latest/download/Foto.exe">Foto.exe</a> runs as it is,
+        and an <a href="https://github.com/ArndRosemeier/Foto/releases/latest/download/Foto-Setup.msi">MSI package</a>
+        suits company deployment.</p></details>
+  </section>
+
+  <section class="final reveal">
+    <img src="icon.svg" alt="" width="72" height="72">
+    <h2>Bring your photos home.</h2>
+    <a class="btn btn-primary" href="https://github.com/ArndRosemeier/Foto/releases/latest/download/Foto-Setup.exe" data-download>Download Foto for Windows</a>
+    <p class="release" data-release></p>
+  </section>
+</main>
+
+<footer>
+  <span>Foto</span>
+  <a href="https://github.com/ArndRosemeier/Foto">GitHub</a>
+  <a href="https://github.com/ArndRosemeier/Foto/releases">All releases</a>
+  <a href="https://github.com/ArndRosemeier/Foto/issues">Report a problem</a>
+</footer>
+
+<script src="site.js"></script>
+</body>
+</html>
