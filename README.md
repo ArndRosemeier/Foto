@@ -3,7 +3,6 @@
 A photo and video library for your computer, filled from your phone over Wi-Fi, laid out the way you
 want, and never holding the same photo twice.
 
-**[Website](https://arndrosemeier.github.io/Foto/)** ·
 **[Download for Windows](https://github.com/ArndRosemeier/Foto/releases/latest/download/Foto-Setup.exe)**
 (Windows 10 and 11, installs without administrator rights)
 
@@ -105,6 +104,5 @@ the server mid-file, and builds the Windows installer (artifact **Foto-Windows-i
   `v<version>`. The `release` workflow builds the installers and publishes a GitHub release with
   `Foto-Setup.exe`, `Foto-Setup.msi` and `Foto.exe`. The website's buttons always point at the
   newest release.
-- The website is `site/` (plain HTML, CSS and a little JS; the screenshots come from
-  `docs/screenshots/`). The `site` workflow publishes it to GitHub Pages on every push to `main`
-  that changes it.
+- The website is `site/`: plain HTML, CSS and a little JS, hosted on any web server. Copy
+  `site/` and `docs/screenshots/` (as `screenshots/` next to `index.html`) to the server.

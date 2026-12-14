@@ -70,7 +70,6 @@ jobs:
           - Foto-Setup.msi: for company deployment (installs for all users)
           - Foto.exe: runs without installing
 
-          Website: https://arndrosemeier.github.io/Foto/"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
           else

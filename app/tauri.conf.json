@@ -40,7 +40,6 @@
         "displayLanguageSelector": false,
         "installerIcon": "icons/icon.ico"
       }
-    },
-    "homepage": "https://arndrosemeier.github.io/Foto/"
+    }
   }
 }
