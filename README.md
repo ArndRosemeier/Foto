@@ -45,6 +45,14 @@ new pairing code** cuts off old links.
 Over Wi-Fi the phone and computer must be able to reach each other: company networks and VPNs
 often block this; a phone hotspot, the USB cable or Bluetooth work there.
 
+**To phone** puts library photos back onto phones, only ever adding: choose years or months
+for each phone, and Foto adds what that phone has not got (it knows what each phone gave the
+library and what it was given, by content).
+- Android: copied over the cable into `Pictures/Foto` on the phone.
+- iPhone: Windows may only read from iPhones, so Foto fills a folder beside the library (hard
+  links, no extra disk space) and opens Apple Devices, with the one-time steps to sync that
+  folder. Apple Devices does not skip photos already on the phone, which is why Foto picks them.
+
 Phone pages on plain `http://` cannot read the camera roll by themselves or keep running in the
 background: you choose the photos (select all is fine, already-imported ones are skipped).
 

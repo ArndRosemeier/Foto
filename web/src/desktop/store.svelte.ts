@@ -30,6 +30,8 @@ class Store {
   skipped = $state(0);
   devices = $state<DeviceView[]>([]);
   toasts = $state<Toast[]>([]);
+  /** Putting photos onto phones, by device. */
+  sends = $state<Record<string, { state: 'sending' | 'done' | 'error'; done: number; total: number; message: string | null }>>({});
   task = $state<{ kind: string; done: number; total: number; label: string } | null>(null);
   private toastId = 0;
 
@@ -116,6 +118,11 @@ class Store {
         this.devices = e.devices;
         break;
       }
+      case 'phone_send':
+        this.sends[e.device] = { state: e.state, done: e.done, total: e.total, message: e.message };
+        if (e.state === 'done' && e.message) this.toast('ok', e.message);
+        if (e.state === 'error' && e.message) this.toast('bad', e.message);
+        break;
       case 'library_changed':
         this.refresh();
         this.loadItems();

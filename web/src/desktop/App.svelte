@@ -5,10 +5,11 @@
   import Library from './Library.svelte';
   import Import from './Import.svelte';
   import Organize from './Organize.svelte';
+  import Phones from './Phones.svelte';
   import Toasts from './Toasts.svelte';
   import { formatBytes } from '../lib/media';
 
-  type View = 'library' | 'import' | 'organize';
+  type View = 'library' | 'import' | 'phones' | 'organize';
   let view = $state<View>((location.hash.slice(1) as View) || 'library');
   $effect(() => {
     history.replaceState(null, '', `#${view}`);
@@ -20,6 +21,7 @@
   const nav: { id: View; label: string; icon: string }[] = [
     { id: 'library', label: 'Library', icon: 'M4 5h16v14H4zM4 15l5-5 4 4 3-3 4 4' },
     { id: 'import', label: 'Import', icon: 'M12 3v12m0 0-4-4m4 4 4-4M5 21h14' },
+    { id: 'phones', label: 'To phone', icon: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 7v7m0 0-3-3m3 3 3-3M11 18h2' },
     { id: 'organize', label: 'Organize', icon: 'M3 7h7l2 2h9v10H3zM3 7V5h6' },
   ];
 </script>
@@ -63,6 +65,8 @@
           <Library onimport={() => (view = 'import')} />
         {:else if view === 'import'}
           <Import />
+        {:else if view === 'phones'}
+          <Phones />
         {:else}
           <Organize />
         {/if}

@@ -223,7 +223,7 @@ pub fn poll_devices(st: &Shared) {
     }
 }
 
-fn source_for(st: &Shared, id: &str) -> Option<usize> {
+pub(crate) fn source_for(st: &Shared, id: &str) -> Option<usize> {
     st.sources.iter().position(|s| id.starts_with(s.prefix()))
 }
 

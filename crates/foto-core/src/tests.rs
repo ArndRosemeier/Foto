@@ -500,3 +500,70 @@ fn a_watched_inbox_takes_files_in_and_removes_them() {
     assert!(!p.exists());
     assert_eq!(lib.stats().unwrap().photos, 1);
 }
+
+#[test]
+fn a_phone_gets_only_what_it_lacks_from_its_folders() {
+    let (dir, lib) = lib();
+    let mut stored = Vec::new();
+    for (i, d) in [
+        "2023:01:02 03:04:05",
+        "2024:05:06 07:08:09",
+        "2024:06:07 08:09:10",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let name = format!("P{i}.jpg");
+        let src = write(
+            &dir.path().join("card"),
+            &name,
+            &jpeg_with_exif(60 + i as u8, d, "", ""),
+        );
+        let Outcome::Imported { item } = lib.ingest(&copy_in(&src, &name)).unwrap() else {
+            panic!()
+        };
+        stored.push(item);
+    }
+    // The phone gave us P1 earlier: it has it.
+    let bytes = std::fs::read(lib.abs_path(&stored[1])).unwrap();
+    let f = devices::DeviceFile {
+        device: "wpd:iphone",
+        key: "k1",
+        name: "P1.jpg",
+        size: bytes.len() as u64,
+        modified: None,
+        source: "iPhone",
+    };
+    lib.import_from_device(&f, &mut std::io::Cursor::new(bytes))
+        .unwrap();
+
+    let folders = lib.folders().unwrap();
+    assert_eq!(folders.iter().find(|f| f.path == "2024").unwrap().count, 2);
+    let set = phones::PhoneSet {
+        device: "wpd:iphone".into(),
+        name: "iPhone".into(),
+        mode: "folder".into(),
+        include: vec!["2024".into()],
+        folder: None,
+    };
+    let missing = lib.missing_on_phone(&set).unwrap();
+    assert_eq!(
+        missing
+            .iter()
+            .map(|i| i.original_name.as_str())
+            .collect::<Vec<_>>(),
+        ["P2.jpg"]
+    );
+
+    let out = dir.path().join("For iPhone");
+    let r = lib.fill_folder(&set, &out, |_, _| {}).unwrap();
+    assert_eq!(r.added, 1);
+    assert!(out.join("2024/2024-06 June/P2.jpg").exists());
+    // Nothing left to add, and nothing was removed from the library.
+    assert!(lib.missing_on_phone(&set).unwrap().is_empty());
+    assert!(lib.abs_path(&stored[2]).exists());
+    assert!(
+        phones::included("2024/x.jpg", &["2024/".into()])
+            && !phones::included("20245/x.jpg", &["2024".into()])
+    );
+}

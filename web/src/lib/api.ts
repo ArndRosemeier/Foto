@@ -38,7 +38,24 @@ export type ServerEvent =
   | { type: 'task'; kind: string; done: number; total: number; label: string }
   | { type: 'task_done'; kind: string; summary: string }
   | { type: 'library_changed' }
-  | { type: 'devices'; devices: DeviceView[] };
+  | { type: 'devices'; devices: DeviceView[] }
+  | { type: 'phone_send'; device: string; state: 'sending' | 'done' | 'error'; done: number; total: number; message: string | null };
+
+export interface PhoneSet {
+  device: string;
+  name: string;
+  mode: 'folder' | 'device';
+  include: string[];
+  folder: string | null;
+}
+
+export interface PhonesInfo {
+  sets: (PhoneSet & { missing: number; missing_bytes: number; connected: boolean })[];
+  folders: { path: string; depth: number; count: number; bytes: number }[];
+  devices: { id: string; name: string; apple: boolean; can_put: boolean; default_folder: string }[];
+  phone_dest: string;
+  windows: boolean;
+}
 
 export interface DeviceView {
   id: string;
@@ -91,6 +108,10 @@ export const api = {
   watchFolders: () => req<{ folders: WatchFolder[]; inbox: string; bluetooth_here: boolean }>('GET', '/api/watch-folders'),
   setWatchFolders: (f: WatchFolder[]) => req<void>('PUT', '/api/watch-folders', f),
   bluetoothReceive: () => req<void>('POST', '/api/bluetooth/receive'),
+  phones: () => req<PhonesInfo>('GET', '/api/phones'),
+  setPhones: (sets: PhoneSet[]) => req<void>('PUT', '/api/phones', sets),
+  sendToPhone: (device: string, open_apple: boolean) => req<void>('POST', '/api/phones/send', { device, open_apple }),
+  openAppleDevices: () => req<void>('POST', '/api/phones/open-apple'),
   reveal: (id: number) => req<void>('POST', `/api/reveal/${id}`),
   thumb: (id: number) => `/api/thumb/${id}`,
   file: (id: number) => `/api/file/${id}`,

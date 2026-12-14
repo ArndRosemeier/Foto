@@ -408,3 +408,104 @@ async fn a_phone_that_shows_nothing_is_looked_at_again() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn photos_go_onto_a_phone_once_and_never_twice() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = Config {
+        library: dir.path().join("lib"),
+        port: 0,
+        token: "secret".into(),
+    };
+    // A writable "phone" (a mounted drive) that already gave the library one photo.
+    let mounts = dir.path().join("mounts");
+    std::fs::create_dir_all(mounts.join("PHONE/DCIM/Camera")).unwrap();
+    let a: Vec<u8> = (0..5000u32).map(|i| (i % 7) as u8).collect();
+    let b: Vec<u8> = (0..6000u32).map(|i| (i % 13) as u8).collect();
+    std::fs::write(mounts.join("PHONE/DCIM/Camera/A.jpg"), &a).unwrap();
+    let st = AppState::with_sources(
+        cfg,
+        None,
+        vec![Box::new(foto_devices::drives::Drives::under(&mounts))],
+    )
+    .unwrap();
+    let r = router(st.clone());
+    std::fs::create_dir_all(dir.path().join("src")).unwrap();
+    std::fs::write(dir.path().join("src/B.jpg"), &b).unwrap();
+    st.library()
+        .import_folder(&dir.path().join("src"), "Folder", |_, _| {});
+    let s = st.clone();
+    let id = tokio::task::spawn_blocking(move || {
+        devices::poll_devices(&s);
+        let id = s.devices.lock().keys().next().unwrap().clone();
+        devices::scan(&s, &id);
+        devices::import(&s, &id);
+        id
+    })
+    .await
+    .unwrap();
+
+    let out = dir.path().join("For iPhone");
+    let sets = json!([
+        { "device": id, "name": "Phone", "mode": "device", "include": [""], "folder": null },
+        { "device": "wpd:iphone", "name": "iPhone", "mode": "folder", "include": [""], "folder": out },
+    ]);
+    let (code, _) = call(
+        &r,
+        HERE,
+        "PUT",
+        "/api/phones",
+        &[("content-type", "application/json")],
+        sets.to_string().into_bytes(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::NO_CONTENT);
+    let (_, v) = call(&r, HERE, "GET", "/api/phones", &[], vec![]).await;
+    // The phone lacks only B; the iPhone lacks both.
+    assert_eq!(v["sets"][0]["missing"], 1);
+    assert_eq!(v["sets"][1]["missing"], 2);
+
+    let s = st.clone();
+    let id2 = id.clone();
+    tokio::task::spawn_blocking(move || {
+        phones::send(&s, &id2, false);
+        phones::send(&s, "wpd:iphone", false);
+    })
+    .await
+    .unwrap();
+    let on_phone: Vec<_> = walkdir::WalkDir::new(mounts.join("PHONE/Pictures/Foto"))
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+        .collect();
+    assert_eq!(on_phone.len(), 1);
+    assert_eq!(std::fs::read(on_phone[0].path()).unwrap(), b);
+    let in_folder = walkdir::WalkDir::new(&out)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+        .count();
+    assert_eq!(in_folder, 2);
+    // Nothing left to add; the phone's own photo is untouched.
+    let (_, v) = call(&r, HERE, "GET", "/api/phones", &[], vec![]).await;
+    assert_eq!(
+        (
+            v["sets"][0]["missing"].as_u64(),
+            v["sets"][1]["missing"].as_u64()
+        ),
+        (Some(0), Some(0))
+    );
+    assert!(mounts.join("PHONE/DCIM/Camera/A.jpg").exists());
+    // A folder inside the library is refused.
+    let bad = json!([{ "device": "x", "name": "x", "mode": "folder", "include": [], "folder": dir.path().join("lib/sub") }]);
+    let (code, _) = call(
+        &r,
+        HERE,
+        "PUT",
+        "/api/phones",
+        &[("content-type", "application/json")],
+        bad.to_string().into_bytes(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+}

@@ -17,6 +17,7 @@ pub mod db;
 pub mod devices;
 pub mod hash;
 pub mod meta;
+pub mod phones;
 pub mod template;
 pub mod thumbs;
 pub mod uploads;

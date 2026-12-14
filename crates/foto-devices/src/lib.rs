@@ -8,7 +8,8 @@
 //! - [`drives`]: any mounted drive with a `DCIM` folder (camera cards, card
 //!   readers, cameras in mass-storage mode), on every system.
 //!
-//! A source only lists and reads; the library decides what to keep.
+//! A source lists and reads; the library decides what to keep. Some sources can
+//! also add files to a device ([`Source::put_each`]), never removing anything.
 
 use anyhow::Result;
 use chrono::NaiveDateTime;
@@ -46,6 +47,24 @@ pub struct RemoteFile {
 /// Called for each file with a reader on its bytes, or why it could not be opened.
 pub type EachFile<'a> = dyn FnMut(&RemoteFile, Result<&mut dyn Read>) + 'a;
 
+/// A library file to put on a device.
+#[derive(Debug, Clone)]
+pub struct PutFile {
+    pub local: std::path::PathBuf,
+    /// Where it goes under the destination folder, with `/` ("2024/2024-05 May/a.jpg").
+    pub rel: String,
+    pub size: u64,
+}
+
+/// What became of one file put on a device.
+#[derive(Debug)]
+pub enum Put {
+    Added,
+    /// A file of that name and size is there already.
+    Already,
+    Failed(anyhow::Error),
+}
+
 /// How far listing a device has got. The folder count grows as folders are found.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Listing {
@@ -68,6 +87,21 @@ pub trait Source: Send + Sync {
     }
     /// Opens the device once and hands each file's bytes to `each`, in order.
     fn read_each(&self, device: &str, files: &[RemoteFile], each: &mut EachFile) -> Result<()>;
+    /// Whether [`Source::put_each`] can write to this device.
+    fn can_put(&self, _device: &str) -> bool {
+        false
+    }
+    /// Adds files under `dest` ("Pictures/Foto") on the device, keeping their
+    /// sub-folders. Never overwrites or deletes: a name that is taken is left alone.
+    fn put_each(
+        &self,
+        _device: &str,
+        _dest: &str,
+        _files: &[PutFile],
+        _each: &mut dyn FnMut(&PutFile, Put),
+    ) -> Result<()> {
+        anyhow::bail!("Windows cannot write to this device")
+    }
 }
 
 /// Every source this system has.

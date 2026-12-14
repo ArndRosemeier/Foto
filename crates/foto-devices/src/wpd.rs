@@ -7,6 +7,9 @@
 //!   unlocked and "Trust this computer" accepted. For original HEIC files set
 //!   iPhone Settings > Photos > Transfer to Mac or PC > Keep Originals.
 //!
+//! Adding files (`put_each`) works on Android phones; iPhones only let Windows
+//! read, so Foto refuses early with a pointer to Apple Devices.
+//!
 //! Only the photo folders (DCIM, Pictures, Movies) at the top of each storage
 //! are read: walking a whole phone over MTP takes minutes.
 
@@ -14,16 +17,20 @@ use anyhow::{anyhow, bail, Context, Result};
 use chrono::NaiveDateTime;
 use std::io::Read;
 
-use windows::core::{GUID, HRESULT, PCWSTR, PWSTR};
+use std::collections::HashMap;
+use windows::core::{Interface, GUID, HRESULT, PCWSTR, PWSTR};
 use windows::Win32::Devices::PortableDevices::*;
-use windows::Win32::Foundation::{GENERIC_READ, PROPERTYKEY};
+use windows::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, PROPERTYKEY};
 use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToDouble};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, IStream, CLSCTX_INPROC_SERVER,
-    COINIT_MULTITHREADED, STGM_READ,
+    COINIT_MULTITHREADED, STGC_DEFAULT, STGM_READ,
 };
 
-use crate::{is_media, is_photo_folder, Device, DeviceKind, EachFile, Listing, RemoteFile, Source};
+use crate::{
+    is_media, is_photo_folder, Device, DeviceKind, EachFile, Listing, Put, PutFile, RemoteFile,
+    Source,
+};
 
 pub struct Wpd;
 
@@ -93,6 +100,10 @@ fn friendly_name(mgr: &IPortableDeviceManager, id: &str) -> String {
 }
 
 fn open(id: &str) -> Result<IPortableDevice> {
+    open_for(id, GENERIC_READ.0)
+}
+
+fn open_for(id: &str, access: u32) -> Result<IPortableDevice> {
     unsafe {
         let info: IPortableDeviceValues =
             CoCreateInstance(&PortableDeviceValues, None, CLSCTX_INPROC_SERVER)?;
@@ -101,7 +112,7 @@ fn open(id: &str) -> Result<IPortableDevice> {
         info.SetUnsignedIntegerValue(&WPD_CLIENT_MAJOR_VERSION, 1)?;
         info.SetUnsignedIntegerValue(&WPD_CLIENT_MINOR_VERSION, 0)?;
         info.SetUnsignedIntegerValue(&WPD_CLIENT_REVISION, 0)?;
-        info.SetUnsignedIntegerValue(&WPD_CLIENT_DESIRED_ACCESS, GENERIC_READ.0)?;
+        info.SetUnsignedIntegerValue(&WPD_CLIENT_DESIRED_ACCESS, access)?;
         let device: IPortableDevice =
             CoCreateInstance(&PortableDeviceFTM, None, CLSCTX_INPROC_SERVER)?;
         let wid = wide(id);
@@ -211,6 +222,152 @@ fn ole_date(days: f64) -> Option<NaiveDateTime> {
     }
     let base = chrono::NaiveDate::from_ymd_opt(1899, 12, 30)?.and_hms_opt(0, 0, 0)?;
     Some(base + chrono::Duration::milliseconds((days * 86_400_000.0).round() as i64))
+}
+
+fn values() -> Result<IPortableDeviceValues> {
+    Ok(unsafe { CoCreateInstance(&PortableDeviceValues, None, CLSCTX_INPROC_SERVER) }?)
+}
+
+/// Apple's phones only let Windows read.
+fn is_apple(name: &str) -> bool {
+    let n = name.to_lowercase();
+    n.contains("iphone") || n.contains("ipad") || n.contains("apple")
+}
+
+/// What is in each folder Foto writes to: name (lower case) -> (object id, size).
+type Listed = HashMap<String, (String, u64)>;
+
+struct Writer {
+    content: IPortableDeviceContent,
+    props: IPortableDeviceProperties,
+    keys: IPortableDeviceKeyCollection,
+    /// Folder object ids by path ("Pictures/Foto/2024").
+    folders: HashMap<String, String>,
+    listed: HashMap<String, Listed>,
+}
+
+impl Writer {
+    fn list(&mut self, folder: &str) -> &mut Listed {
+        if !self.listed.contains_key(folder) {
+            let mut m = Listed::new();
+            for c in children(&self.content, folder).unwrap_or_default() {
+                if let Ok(i) = info(&self.props, &self.keys, &c) {
+                    m.insert(i.name.to_lowercase(), (c, i.size));
+                }
+            }
+            self.listed.insert(folder.to_string(), m);
+        }
+        self.listed.get_mut(folder).unwrap()
+    }
+
+    /// The folder at `path` under the storage, made where missing.
+    fn folder(&mut self, path: &str) -> Result<String> {
+        if let Some(id) = self.folders.get(path) {
+            return Ok(id.clone());
+        }
+        let (parent_path, name) = path.rsplit_once('/').unwrap_or(("", path));
+        let parent = self.folder(parent_path)?;
+        let id = match self.list(&parent).get(&name.to_lowercase()) {
+            Some((id, _)) => id.clone(),
+            None => {
+                let v = values()?;
+                let (wp, wn) = (wide(&parent), wide(name));
+                let id = unsafe {
+                    v.SetStringValue(&WPD_OBJECT_PARENT_ID, PCWSTR(wp.as_ptr()))?;
+                    v.SetStringValue(&WPD_OBJECT_NAME, PCWSTR(wn.as_ptr()))?;
+                    v.SetStringValue(&WPD_OBJECT_ORIGINAL_FILE_NAME, PCWSTR(wn.as_ptr()))?;
+                    v.SetGuidValue(&WPD_OBJECT_CONTENT_TYPE, &WPD_CONTENT_TYPE_FOLDER)?;
+                    let mut id = PWSTR::null();
+                    self.content
+                        .CreateObjectWithPropertiesOnly(&v, &mut id)
+                        .with_context(|| {
+                            format!("could not make the folder {name} on the phone")
+                        })?;
+                    take(id)
+                };
+                self.list(&parent)
+                    .insert(name.to_lowercase(), (id.clone(), 0));
+                id
+            }
+        };
+        self.folders.insert(path.to_string(), id.clone());
+        Ok(id)
+    }
+
+    fn put(&mut self, folder: &str, f: &PutFile) -> Result<Put> {
+        let name = f.rel.rsplit('/').next().unwrap_or(&f.rel).to_string();
+        if let Some((_, size)) = self.list(folder).get(&name.to_lowercase()) {
+            return Ok(if *size == f.size {
+                Put::Already
+            } else {
+                Put::Failed(anyhow!(
+                    "{name} is already on the phone with other content; left alone"
+                ))
+            });
+        }
+        let mut file = std::fs::File::open(&f.local)?;
+        let lower = name.to_lowercase();
+        let ext = lower.rsplit('.').next().unwrap_or("");
+        let (kind, format) = match ext {
+            "jpg" | "jpeg" => (WPD_CONTENT_TYPE_IMAGE, WPD_OBJECT_FORMAT_EXIF),
+            "png" | "gif" | "bmp" | "webp" | "heic" | "heif" | "tif" | "tiff" | "dng" => {
+                (WPD_CONTENT_TYPE_IMAGE, WPD_OBJECT_FORMAT_UNSPECIFIED)
+            }
+            "mp4" | "mov" | "m4v" | "3gp" | "avi" | "mkv" | "webm" => {
+                (WPD_CONTENT_TYPE_VIDEO, WPD_OBJECT_FORMAT_UNSPECIFIED)
+            }
+            _ => (WPD_CONTENT_TYPE_UNSPECIFIED, WPD_OBJECT_FORMAT_UNSPECIFIED),
+        };
+        let v = values()?;
+        let (wp, wn) = (wide(folder), wide(&name));
+        let id = unsafe {
+            v.SetStringValue(&WPD_OBJECT_PARENT_ID, PCWSTR(wp.as_ptr()))?;
+            v.SetStringValue(&WPD_OBJECT_NAME, PCWSTR(wn.as_ptr()))?;
+            v.SetStringValue(&WPD_OBJECT_ORIGINAL_FILE_NAME, PCWSTR(wn.as_ptr()))?;
+            v.SetUnsignedLargeIntegerValue(&WPD_OBJECT_SIZE, f.size)?;
+            v.SetGuidValue(&WPD_OBJECT_CONTENT_TYPE, &kind)?;
+            v.SetGuidValue(&WPD_OBJECT_FORMAT, &format)?;
+            let mut stream: Option<IStream> = None;
+            let mut optimal = 0u32;
+            self.content.CreateObjectWithPropertiesAndData(
+                &v,
+                &mut stream,
+                &mut optimal,
+                std::ptr::null_mut(),
+            )?;
+            let stream = stream.context("the phone gave no place to write to")?;
+            let mut buf = vec![0u8; (optimal as usize).clamp(64 * 1024, 4 << 20)];
+            loop {
+                let n = std::io::Read::read(&mut file, &mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                let mut at = 0;
+                while at < n {
+                    let mut wrote = 0u32;
+                    stream
+                        .Write(
+                            buf[at..n].as_ptr() as *const _,
+                            (n - at) as u32,
+                            Some(&mut wrote),
+                        )
+                        .ok()?;
+                    if wrote == 0 {
+                        bail!("the phone stopped taking data");
+                    }
+                    at += wrote as usize;
+                }
+            }
+            // Nothing is on the phone until the stream is committed.
+            stream.Commit(STGC_DEFAULT)?;
+            match stream.cast::<IPortableDeviceDataStream>() {
+                Ok(ds) => ds.GetObjectID().map(|p| take(p)).unwrap_or_default(),
+                Err(_) => String::new(),
+            }
+        };
+        self.list(folder).insert(lower, (id, f.size));
+        Ok(Put::Added)
+    }
 }
 
 fn is_folder(t: &GUID) -> bool {
@@ -367,6 +524,54 @@ impl Source for Wpd {
                 (Err(e), _) => each(f, Err(anyhow!("could not open {}: {e}", f.name))),
                 (Ok(()), None) => each(f, Err(anyhow!("could not open {}", f.name))),
             }
+        }
+        unsafe {
+            let _ = dev.Close();
+        }
+        Ok(())
+    }
+
+    fn can_put(&self, device: &str) -> bool {
+        !self
+            .devices()
+            .iter()
+            .any(|d| d.id == device && is_apple(&d.name))
+    }
+
+    fn put_each(
+        &self,
+        device: &str,
+        dest: &str,
+        files: &[PutFile],
+        each: &mut dyn FnMut(&PutFile, Put),
+    ) -> Result<()> {
+        if !self.can_put(device) {
+            bail!("iPhones only let Windows read photos. Use \"Send to iPhone\": Foto fills a folder that the Apple Devices app syncs");
+        }
+        com();
+        let id = device.strip_prefix("wpd:").context("not a WPD device")?;
+        let dev = open_for(id, GENERIC_READ.0 | GENERIC_WRITE.0)?;
+        let content = unsafe { dev.Content()? };
+        let storage = children(&content, "DEVICE")?
+            .into_iter()
+            .next()
+            .context("the phone shows no storage yet: unlock it and choose \"File transfer\"")?;
+        let mut w = Writer {
+            props: unsafe { content.Properties()? },
+            content,
+            keys: keys()?,
+            folders: HashMap::from([(String::new(), storage)]),
+            listed: HashMap::new(),
+        };
+        for f in files {
+            let dir = match f.rel.rsplit_once('/') {
+                Some((d, _)) => format!("{dest}/{d}"),
+                None => dest.to_string(),
+            };
+            let r = w
+                .folder(dir.trim_matches('/'))
+                .and_then(|folder| w.put(&folder, f));
+            each(f, r.unwrap_or_else(Put::Failed));
         }
         unsafe {
             let _ = dev.Close();

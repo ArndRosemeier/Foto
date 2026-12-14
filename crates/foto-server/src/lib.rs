@@ -10,6 +10,7 @@
 
 pub mod config;
 mod devices;
+mod phones;
 
 use anyhow::{Context, Result};
 use axum::{
@@ -89,6 +90,14 @@ pub enum Event {
         summary: String,
     },
     LibraryChanged,
+    /// Putting photos onto a phone: "sending", then "done" or "error".
+    PhoneSend {
+        device: String,
+        state: String,
+        done: u64,
+        total: u64,
+        message: Option<String>,
+    },
     /// The plugged-in devices and what each holds.
     Devices {
         devices: Vec<devices::DeviceView>,
@@ -255,6 +264,9 @@ pub fn router(state: Shared) -> Router {
             get(api_watch_folders).put(api_set_watch_folders),
         )
         .route("/api/bluetooth/receive", post(api_bluetooth_receive))
+        .route("/api/phones", get(api_phones).put(api_set_phones))
+        .route("/api/phones/send", post(api_phone_send))
+        .route("/api/phones/open-apple", post(api_open_apple))
         .layer(middleware::from_fn(only_this_computer));
 
     let phone = Router::new()
@@ -745,6 +757,60 @@ async fn api_set_watch_folders(
 
 async fn api_bluetooth_receive() -> ApiResult<StatusCode> {
     devices::bluetooth_receive().map_err(|e| ApiError::bad(format!("{e:#}")))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn api_phones(State(st): State<Shared>) -> ApiResult<Json<serde_json::Value>> {
+    let s2 = st.clone();
+    let (sets, folders) =
+        blocking(move || Ok((phones::views(&s2)?, s2.library().folders()?))).await?;
+    let lib = st.library();
+    let devices: Vec<serde_json::Value> = st
+        .devices
+        .lock()
+        .values()
+        .filter(|d| d.kind == "phone")
+        .map(|d| {
+            let apple = phones::is_apple(&d.name);
+            let can_put = !apple
+                && devices::source_for(&st, &d.id).is_some_and(|i| st.sources[i].can_put(&d.id));
+            json!({
+                "id": d.id, "name": d.name, "apple": apple, "can_put": can_put,
+                "default_folder": phones::default_folder(lib.root(), &d.name),
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "sets": sets, "folders": folders, "devices": devices,
+        "phone_dest": phones::PHONE_DEST, "windows": cfg!(windows),
+    })))
+}
+
+async fn api_set_phones(
+    State(st): State<Shared>,
+    Json(sets): Json<Vec<foto_core::phones::PhoneSet>>,
+) -> ApiResult<StatusCode> {
+    let s2 = st.clone();
+    blocking(move || phones::save(&s2, sets))
+        .await
+        .map_err(|e| ApiError::bad(e.1))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct PhoneSendReq {
+    device: String,
+    #[serde(default)]
+    open_apple: bool,
+}
+
+async fn api_phone_send(State(st): State<Shared>, Json(r): Json<PhoneSendReq>) -> StatusCode {
+    tokio::task::spawn_blocking(move || phones::send(&st, &r.device, r.open_apple));
+    StatusCode::ACCEPTED
+}
+
+async fn api_open_apple() -> ApiResult<StatusCode> {
+    phones::open_apple_devices().map_err(|e| ApiError::bad(format!("{e:#}")))?;
     Ok(StatusCode::NO_CONTENT)
 }
 

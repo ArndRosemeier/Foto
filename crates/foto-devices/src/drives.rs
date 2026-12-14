@@ -6,7 +6,7 @@ use chrono::{DateTime, Local};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::{is_media, Device, DeviceKind, EachFile, Listing, RemoteFile, Source};
+use crate::{is_media, Device, DeviceKind, EachFile, Listing, Put, PutFile, RemoteFile, Source};
 
 pub struct Drives {
     /// Folders whose children are mount points (`/media/<user>`, `/Volumes`),
@@ -152,6 +152,43 @@ impl Source for Drives {
                 Ok(mut file) => each(f, Ok(&mut file)),
                 Err(e) => each(f, Err(e.into())),
             }
+        }
+        Ok(())
+    }
+
+    fn can_put(&self, _device: &str) -> bool {
+        true
+    }
+
+    fn put_each(
+        &self,
+        device: &str,
+        dest: &str,
+        files: &[PutFile],
+        each: &mut dyn FnMut(&PutFile, Put),
+    ) -> Result<()> {
+        let root = PathBuf::from(device.strip_prefix("drive:").context("not a drive")?);
+        let base = dest.split('/').fold(root, |p, s| p.join(s));
+        for f in files {
+            let to = f.rel.split('/').fold(base.clone(), |p, s| p.join(s));
+            let r = (|| -> Result<Put> {
+                if let Ok(m) = fs::metadata(&to) {
+                    return Ok(if m.len() == f.size {
+                        Put::Already
+                    } else {
+                        Put::Failed(anyhow::anyhow!(
+                            "{} is already taken by another file; left alone",
+                            to.display()
+                        ))
+                    });
+                }
+                fs::create_dir_all(to.parent().context("no folder")?)?;
+                let tmp = to.with_extension("foto-part");
+                fs::copy(&f.local, &tmp)?;
+                fs::rename(&tmp, &to)?;
+                Ok(Put::Added)
+            })();
+            each(f, r.unwrap_or_else(Put::Failed));
         }
         Ok(())
     }
