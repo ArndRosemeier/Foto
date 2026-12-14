@@ -509,3 +509,30 @@ async fn photos_go_onto_a_phone_once_and_never_twice() {
     .await;
     assert_eq!(code, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn a_folder_import_refuses_the_library_itself() {
+    let (dir, st, r) = app();
+    let body = |p: &std::path::Path| json!({ "path": p }).to_string().into_bytes();
+    let ct = [("content-type", "application/json")];
+    let (code, _) = call(
+        &r,
+        HERE,
+        "POST",
+        "/api/import-folder",
+        &ct,
+        body(&st.library().root().join(".foto")),
+    )
+    .await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+    let (code, _) = call(
+        &r,
+        HERE,
+        "POST",
+        "/api/import-folder",
+        &ct,
+        body(dir.path()),
+    )
+    .await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+}

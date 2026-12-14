@@ -26,9 +26,21 @@
     failed: store.transfers.filter((t) => t.state === 'failed').length,
   });
 
+  async function browse() {
+    try {
+      const r = await api.pickFolder();
+      if (r.path) folder = r.path;
+    } catch (e) {
+      store.toast('bad', (e as Error).message);
+    }
+  }
+
+  const folderTask = $derived(store.task?.kind === 'import' ? store.task : null);
+
   async function importFolder() {
     if (!folder.trim()) return;
     busy = true;
+    store.lastImport = null;
     try {
       await api.importFolder(folder.trim());
       store.toast('info', 'Import started');
@@ -87,11 +99,20 @@
 
     <section class="card folder" in:fly={{ y: 20, duration: 500, delay: 80 }}>
       <h2>From a folder</h2>
-      <p class="muted">A camera card, a USB stick, an old backup. Files are copied and checked; the originals stay where they are.</p>
+      <p class="muted">Bring in another collection, an old backup, a camera card. Every sub-folder is included, photos the library already has are skipped, and the originals stay where they are.</p>
       <form onsubmit={(e) => { e.preventDefault(); importFolder(); }}>
-        <input class="field" placeholder="E:\DCIM" bind:value={folder} />
-        <button class="btn primary" disabled={busy || !folder.trim()}>Import</button>
+        <input class="field" placeholder="D:\Old photos" bind:value={folder} />
+        <button type="button" class="btn" onclick={browse}>Browse…</button>
+        <button class="btn primary" disabled={busy || !!folderTask || !folder.trim()}>Import</button>
       </form>
+      {#if folderTask}
+        <div class="fprog" transition:fade>
+          <div class="fline">{folderTask.done.toLocaleString()}{folderTask.total ? ` of ${folderTask.total.toLocaleString()}` : ''} · <span class="muted">{folderTask.label}</span></div>
+          <div class="fbar"><div style="transform: scaleX({folderTask.total ? folderTask.done / folderTask.total : 0})"></div></div>
+        </div>
+      {:else if store.lastImport}
+        <div class="fdone" in:fade>{store.lastImport}</div>
+      {/if}
     </section>
   </div>
 
@@ -128,6 +149,33 @@
 </div>
 
 <style>
+  .fprog {
+    margin-top: 14px;
+  }
+  .fline {
+    font-size: 0.85rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .fbar {
+    height: 5px;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.07);
+    overflow: hidden;
+    margin-top: 8px;
+  }
+  .fbar div {
+    height: 100%;
+    background: var(--grad);
+    transform-origin: left;
+    transition: transform 0.4s var(--ease);
+  }
+  .fdone {
+    margin-top: 14px;
+    font-size: 0.86rem;
+    color: var(--ok);
+  }
   .page {
     padding: 26px 34px 60px;
     max-width: 1180px;
@@ -270,8 +318,16 @@
   }
   form {
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
     margin-top: 16px;
+  }
+  form .field {
+    flex: 1 0 100%;
+    min-width: 0;
+  }
+  form .btn {
+    flex: 1;
   }
   .transfers {
     margin-top: 22px;

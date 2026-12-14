@@ -11,6 +11,7 @@
 pub mod config;
 mod devices;
 mod phones;
+mod pick;
 
 use anyhow::{Context, Result};
 use axum::{
@@ -253,6 +254,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/reorganize", post(api_reorganize))
         .route("/api/scan", post(api_scan))
         .route("/api/import-folder", post(api_import_folder))
+        .route("/api/pick-folder", post(api_pick_folder))
         .route("/api/library", post(api_switch_library))
         .route("/api/pairing/reset", post(api_reset_pairing))
         .route("/api/devices", get(api_devices))
@@ -629,6 +631,20 @@ async fn api_import_folder(
         )));
     }
     let lib = st.library();
+    let (root, path) = (
+        lib.root()
+            .canonicalize()
+            .unwrap_or(lib.root().to_path_buf()),
+        req.path.canonicalize().unwrap_or(req.path.clone()),
+    );
+    if path.starts_with(&root) {
+        return Err(ApiError::bad("that folder is already in the library"));
+    }
+    if root.starts_with(&path) {
+        return Err(ApiError::bad(
+            "that folder holds the library itself; choose the folders beside it",
+        ));
+    }
     let st2 = st.clone();
     let source = req
         .path
@@ -636,6 +652,15 @@ async fn api_import_folder(
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "Import".into());
     tokio::task::spawn_blocking(move || {
+        // Count first, so the progress bar knows the whole.
+        let total = walkdir::WalkDir::new(&req.path)
+            .into_iter()
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                e.file_type().is_file()
+                    && foto_core::meta::kind_of(&e.file_name().to_string_lossy()).is_some()
+            })
+            .count() as u64;
         let mut done = 0u64;
         let report = lib.import_folder(&req.path, &source, |path, res| {
             done += 1;
@@ -662,7 +687,7 @@ async fn api_import_folder(
             st2.emit(Event::Task {
                 kind: "import".into(),
                 done,
-                total: 0,
+                total,
                 label: name,
             });
         });
@@ -681,6 +706,11 @@ async fn api_import_folder(
         });
     });
     Ok(StatusCode::ACCEPTED)
+}
+
+async fn api_pick_folder() -> ApiResult<Json<serde_json::Value>> {
+    let path = blocking(pick::folder).await?;
+    Ok(Json(json!({ "path": path })))
 }
 
 async fn api_switch_library(

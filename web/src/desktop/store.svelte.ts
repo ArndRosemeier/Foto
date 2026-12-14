@@ -32,6 +32,8 @@ class Store {
   toasts = $state<Toast[]>([]);
   /** Putting photos onto phones, by device. */
   sends = $state<Record<string, { state: 'sending' | 'done' | 'error'; done: number; total: number; message: string | null }>>({});
+  /** The last folder import's result. */
+  lastImport = $state<string | null>(null);
   task = $state<{ kind: string; done: number; total: number; label: string } | null>(null);
   private toastId = 0;
 
@@ -110,6 +112,7 @@ class Store {
         break;
       case 'task_done':
         this.task = null;
+        if (e.kind === 'import') this.lastImport = e.summary;
         this.toast('ok', e.summary);
         break;
       case 'devices': {

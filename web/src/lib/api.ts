@@ -98,6 +98,7 @@ export const api = {
   setLayout: (l: Layout) => req<void>('PUT', '/api/layout', l),
   reorganize: (l: Layout) => req<void>('POST', '/api/reorganize', l),
   scan: () => req<{ indexed: number; already_known: number; duplicates: { path: string; same_as: string }[]; missing: number; skipped: number }>('POST', '/api/scan'),
+  pickFolder: () => req<{ path: string | null }>('POST', '/api/pick-folder'),
   importFolder: (path: string) => req<void>('POST', '/api/import-folder', { path }),
   switchLibrary: (path: string) => req<void>('POST', '/api/library', { path }),
   resetPairing: () => req<void>('POST', '/api/pairing/reset'),
