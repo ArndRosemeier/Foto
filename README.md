@@ -3,9 +3,6 @@
 A photo and video library for your computer, filled from your phone over Wi-Fi, laid out the way you
 want, and never holding the same photo twice.
 
-**[Download for Windows](https://github.com/ArndRosemeier/Foto/releases/latest/download/Foto-Setup.exe)**
-(Windows 10 and 11, installs without administrator rights)
-
 ![Library](docs/screenshots/library.png)
 
 - **Phone import without an app.** The computer shows a QR code; the phone opens a web page served
@@ -35,8 +32,8 @@ want, and never holding the same photo twice.
 
 ## Using it
 
-1. Install Foto with `Foto-Setup.exe` from the [latest release](https://github.com/ArndRosemeier/Foto/releases/latest)
-   (or run `Foto.exe` from there without installing). Windows may warn that it protected your PC:
+1. Install Foto with `Foto-Setup.exe` from the Foto website (or the CI artifact
+   **Foto-website**, folder `download/`; `Foto.exe` there runs without installing). Windows may warn that it protected your PC:
    **More info → Run anyway** (the installer is not code-signed). The library
    starts in `Pictures\Foto`; change it under **Organize**.
 2. **Import** shows a QR code. Scan it with the phone (same Wi-Fi), open the link, choose photos.
@@ -100,9 +97,6 @@ the server mid-file, and builds the Windows installer (artifact **Foto-Windows-i
 
 ## Releasing and the website
 
-- Raise `version` in `app/tauri.conf.json` (and `app/Cargo.toml`), push to `main`, then push a tag
-  `v<version>`. The `release` workflow builds the installers and publishes a GitHub release with
-  `Foto-Setup.exe`, `Foto-Setup.msi` and `Foto.exe`. The website's buttons always point at the
-  newest release.
-- The website is `site/`: plain HTML, CSS and a little JS, hosted on any web server. Copy
-  `site/` and `docs/screenshots/` (as `screenshots/` next to `index.html`) to the server.
+The website is `site/` (plain HTML, CSS and a little JS). CI's Windows job uploads it together
+with the installers as the artifact **Foto-website**, ready for a web server; how it gets
+published is in [PUBLISHING.md](PUBLISHING.md).

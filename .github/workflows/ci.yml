@@ -77,3 +77,23 @@ jobs:
         with:
           name: Foto-Windows-portable
           path: app/target/release/Foto.exe
+      # The whole website with the installers, ready to upload as it is (PUBLISHING.md).
+      - name: Assemble the website with the installers
+        shell: bash
+        run: |
+          mkdir -p _site/screenshots _site/download
+          cp -r site/. _site/
+          cp docs/screenshots/*.png _site/screenshots/
+          cp app/target/release/bundle/nsis/*-setup.exe _site/download/Foto-Setup.exe
+          cp app/target/release/bundle/msi/*.msi _site/download/Foto-Setup.msi
+          cp app/target/release/Foto.exe _site/download/Foto.exe
+          version=$(node -p "require('./app/tauri.conf.json').version")
+          bytes=$(stat -c %s _site/download/Foto-Setup.exe)
+          printf '{"version":"%s","date":"%s","commit":"%s","setup_bytes":%s}\n' \
+            "$version" "$(date -u +%F)" "$GITHUB_SHA" "$bytes" > _site/download/version.json
+          cat _site/download/version.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Foto-website
+          path: _site/
+          if-no-files-found: error

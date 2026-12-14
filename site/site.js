@@ -26,22 +26,16 @@ document.querySelectorAll('[data-shot]').forEach((tab) => {
   });
 });
 
-// The download links point at releases/latest; fill in which version that is.
-const REPO = 'ArndRosemeier/Foto';
-fetch(`https://api.github.com/repos/${REPO}/releases/latest`)
+// download/version.json is written with the installers (see PUBLISHING.md): show which version
+// the buttons give. Without it the line keeps its plain text.
+fetch('download/version.json', { cache: 'no-cache' })
   .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
-  .then((release) => {
-    const setup = release.assets.find((a) => a.name === 'Foto-Setup.exe');
-    const mb = setup ? ` · ${(setup.size / 1048576).toFixed(0)} MB` : '';
-    const date = new Date(release.published_at).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
-    const text = `Version ${release.tag_name.replace(/^v/, '')} · ${date}${mb} · Windows 10 and 11, 64-bit`;
+  .then((v) => {
+    const mb = v.setup_bytes ? ` · ${(v.setup_bytes / 1048576).toFixed(0)} MB` : '';
+    const date = v.date
+      ? ' · ' + new Date(`${v.date}T12:00:00`).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })
+      : '';
+    const text = `Version ${v.version}${date}${mb} · Windows 10 and 11, 64-bit`;
     document.querySelectorAll('[data-release]').forEach((el) => (el.textContent = text));
   })
-  .catch((status) => {
-    // No release yet: send the buttons to the releases page instead of a missing file.
-    // (Other failures, like GitHub's rate limit, leave the direct links alone.)
-    if (status !== 404) return;
-    document.querySelectorAll('a[data-download]').forEach((a) => {
-      a.href = `https://github.com/${REPO}/releases`;
-    });
-  });
+  .catch(() => {});
